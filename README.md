@@ -293,6 +293,19 @@ python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0"             # s
 python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # preview the mapping
 ```
 
+#### 🛠 Developer mode
+
+The rightmost button in the tab row is **Developer mode**. With it on, open a bundled workflow,
+then press `Ctrl+S` (or click “Save to bundle” in the orange banner) to write the current canvas
+**straight back** over `jzl_workflows/data/<name>.json` — handy for tweaking bundled parameters.
+
+- The overwrite is **direct — no backup is kept**, so keep a local copy first if unsure
+- `POST /xb_toolbox/dev/save/<name>` only accepts workflows listed in the index; `index*.json` is read-only
+- Writes go through a temp file + atomic replace, so a half-written file can't happen
+- Closing the panel exits the mode; if the panel auto-closed because you opened a card, the mode
+  stays on so you can keep editing and saving
+- “Exit developer mode” in the banner leaves it manually at any time
+
 ---
 
 ### 馃檹 Credits

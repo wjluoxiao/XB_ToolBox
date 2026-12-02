@@ -289,6 +289,18 @@ python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0"        # 正式
 python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # 只看映射结果
 ```
 
+#### 🛠 开发者模式
+
+面板页签行最右边有个「开发者模式」按钮，点开后在面板里打开内置工作流，
+按 `Ctrl+S`（或点橙色横幅里的「保存到内置」）就能把当前画布**直接覆盖**回
+`jzl_workflows/data/<name>.json`，方便微调内置工作流的参数。
+
+- 覆盖是**直接写入、不保留备份**，改之前建议先在本地另存一份
+- 后端路由 `POST /xb_toolbox/dev/save/<name>` 只放行清单登记过的工作流，`index*.json` 不可写
+- 写盘用临时文件 + 原子替换，避免写一半损坏
+- 关闭面板自动退出；若面板是因为点卡片才自动关闭的，模式会保留，方便继续编辑保存
+- 点横幅里的「退出开发者模式」可随时手动退出
+
 ---
 
 ### 🙏 致谢

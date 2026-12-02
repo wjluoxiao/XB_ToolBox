@@ -30,6 +30,56 @@ const PROMPT_GROUPS = ["text2image", "image_edit", "text2video", "image2video", 
 /** 工作流清单里可能出现的 type 值，其余一律按图片处理 */
 const WORKFLOW_TYPES = ["image", "video", "music", "speech", "text"];
 
+/**
+ * 开发者模式状态（仅本会话有效）：
+ *   enabled  是否开启
+ *   slug     当前由面板打开的内置工作流 slug（保存时回写它）
+ *   title    展示用标题
+ *   path     该副本在 ComfyUI 里的标签页路径（用于识别「当前激活的是不是它」）
+ */
+const DEV = { enabled: false, slug: "", title: "", path: "" };
+
+function devReset() {
+    DEV.enabled = false;
+    DEV.slug = "";
+    DEV.title = "";
+    DEV.path = "";
+}
+
+/** 取当前画布可写回的序列化状态：优先用前端自己的 changeTracker.activeState */
+function currentWorkflowState() {
+    const workflow = app.extensionManager?.workflow?.activeWorkflow;
+    try {
+        workflow?.changeTracker?.prepareForSave?.();
+    } catch (_) { /* ignore */ }
+    const state = workflow?.activeState;
+    if (state && typeof state === "object" && Array.isArray(state.nodes)) return state;
+    try {
+        const graph = app.graph?.serialize?.();
+        if (graph && Array.isArray(graph.nodes)) return graph;
+    } catch (_) { /* ignore */ }
+    return null;
+}
+
+async function saveToBundle() {
+    if (!DEV.slug) throw new Error("no target");
+    const state = currentWorkflowState();
+    if (!state) throw new Error("no state");
+    const response = await api.fetchApi(
+        `/xb_toolbox/dev/save/${encodeURIComponent(DEV.slug)}.json`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(state),
+        },
+    );
+    if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`HTTP ${response.status}${detail ? ` ${detail}` : ""}`);
+    }
+    return response.json();
+}
+
 const STRINGS = {
     zh: {
         tab: "机智罗",
@@ -39,6 +89,18 @@ const STRINGS = {
         tabWorkflows: "工作流",
         tabPrompts: "提示词",
         tabHelp: "说明",
+        devMode: "开发者模式",
+        devOn: "开发者模式已开启",
+        devOff: "开发者模式已关闭",
+        devHint: "开启后，从卡片打开内置工作流，按 Ctrl+S 或点「保存到内置」即可直接覆盖插件里的原始文件。关闭面板会自动退出。",
+        devActiveHint: "保存将覆盖内置文件，请确认改动无误。",
+        devNoTarget: "还没有打开内置工作流",
+        devTarget: "当前工作流",
+        devSave: "保存到内置",
+        devExit: "退出开发者模式",
+        devSaved: "已覆盖内置工作流",
+        devSaveFailed: "保存失败",
+        devNeedOpen: "请先打开一个内置工作流",
         all: "全部",
         typeAll: "全部类型",
         typeImage: "图片工作流",
@@ -94,6 +156,15 @@ const STRINGS = {
                     ],
                 },
                 {
+                    title: "开发者模式",
+                    items: [
+                        "点页签行最右边的「开发者模式」按钮开启：从卡片打开任意外置工作流后，按 <kbd>Ctrl</kbd>+<kbd>S</kbd>（或点橙色横幅里的「保存到内置」）即可把当前画布直接覆盖回插件里的原始文件。",
+                        "覆盖是直接写入、不保留备份，改之前建议先自己想好，或先在本地另存一份。",
+                        "关闭面板会自动退出；但如果面板是因为「点了卡片」自动关闭的，模式会保留，方便你继续编辑和保存。点横幅里的「退出开发者模式」可以随时手动退出。",
+                        "列表清单（index*.json）是受保护的，开发者模式只能改工作流本体。",
+                    ],
+                },
+                {
                     title: "常见问题",
                     items: [
                         "更新插件后界面没变化：插件脚本有 24 小时浏览器缓存，按 <kbd>Ctrl</kbd>+<kbd>F5</kbd> 强制刷新。",
@@ -119,6 +190,18 @@ const STRINGS = {
         tabWorkflows: "Workflows",
         tabPrompts: "Prompts",
         tabHelp: "About",
+        devMode: "Developer mode",
+        devOn: "Developer mode enabled",
+        devOff: "Developer mode disabled",
+        devHint: "With this on, opening a bundled workflow lets you press Ctrl+S (or click “Save to bundle”) to overwrite the original file inside the plugin. Closing the panel exits the mode.",
+        devActiveHint: "Saving overwrites the bundled file — double-check your changes.",
+        devNoTarget: "No bundled workflow opened yet",
+        devTarget: "Current workflow",
+        devSave: "Save to bundle",
+        devExit: "Exit developer mode",
+        devSaved: "Bundled workflow overwritten",
+        devSaveFailed: "Save failed",
+        devNeedOpen: "Open a bundled workflow first",
         all: "Show all",
         typeAll: "All types",
         typeImage: "Image workflows",
@@ -171,6 +254,15 @@ const STRINGS = {
                         "Click “Copy” and paste it into any prompt box or text node.",
                         "Drop effect images into <code>xb_skill/XB_ImagePromptPreset/&lt;locale&gt;/</code>, named exactly like the matching <code>.txt</code> (webp / png / jpg / gif; a <code>preview/</code> subfolder also works). Entries without an image show a placeholder card.",
                         "These share the same files as the “Image Prompt Preset” node, so editing the node presets updates this page too.",
+                    ],
+                },
+                {
+                    title: "Developer mode",
+                    items: [
+                        "Click the “Developer mode” button at the right end of the tab row. Then open any bundled workflow from a card and press <kbd>Ctrl</kbd>+<kbd>S</kbd> (or click “Save to bundle” in the orange banner) to write the current canvas back over the original file inside the plugin.",
+                        "The overwrite is direct — no backup is kept, so double-check your changes (or keep a local copy first).",
+                        "Closing the panel exits the mode; but if the panel closed because you opened a card, the mode stays on so you can keep editing and saving. Use “Exit developer mode” in the banner to leave it manually.",
+                        "The indexes (index*.json) are protected — developer mode only writes workflow bodies.",
                     ],
                 },
                 {
@@ -430,6 +522,13 @@ async function openWorkflowItem(item) {
             console.warn("[XB_ToolBox] 重命名新标签页失败", error);
         }
     }
+
+    // 开发者模式下记住这份副本的来源，保存时回写它
+    if (DEV.enabled) {
+        DEV.slug = item.name;
+        DEV.title = item.title || item.name;
+        DEV.path = created?.path || workflowStore?.activeWorkflow?.path || "";
+    }
     return Boolean(created);
 }
 
@@ -513,6 +612,9 @@ class WorkflowModal {
         document.body.style.overflow = "hidden";
 
         this.switchTab("workflows");
+        this.devBtn.classList.toggle("is-on", DEV.enabled);
+        this.devBtn.setAttribute("aria-pressed", DEV.enabled ? "true" : "false");
+        this.renderDevBanner();
         this.load();
         this.searchInput.focus();
     }
@@ -545,6 +647,13 @@ class WorkflowModal {
             this.tabButtons[id] = button;
             tabs.append(button);
         }
+
+        // 「说明」后面的独立开关：点击直接开关开发者模式
+        this.devBtn = el("button", "xb-wf-devbtn", text.devMode);
+        this.devBtn.type = "button";
+        this.devBtn.title = text.devHint;
+        this.devBtn.addEventListener("click", () => this.toggleDevMode());
+        tabs.append(this.devBtn);
 
         this.searchInput = document.createElement("input");
         this.searchInput.type = "search";
@@ -595,6 +704,8 @@ class WorkflowModal {
         this.toolbar = el("div", "xb-wf-toolbar");
         this.toolbar.append(this.typeSelect, this.searchWrap);
 
+        this.devBanner = el("div", "xb-wf-devbanner is-hidden");
+
         this.grid = el("div", "xb-wf-grid");
         this.promptList = el("div", "xb-wf-prompts");
         this.helpPane = el("div", "xb-wf-help");
@@ -602,8 +713,78 @@ class WorkflowModal {
         this.body.append(this.grid, this.promptList, this.helpPane);
 
         this.status = el("div", "xb-wf-status");
-        main.append(topbar, this.toolbar, this.body, this.status);
+        main.append(topbar, this.toolbar, this.devBanner, this.body, this.status);
         return main;
+    }
+
+    /** 开发者模式：开启/关闭，并刷新横幅与按钮状态 */
+    toggleDevMode(force) {
+        const text = strings();
+        const next = typeof force === "boolean" ? force : !DEV.enabled;
+        DEV.enabled = next;
+        if (!next) {
+            DEV.slug = "";
+            DEV.title = "";
+            DEV.path = "";
+        }
+        this.devBtn.classList.toggle("is-on", next);
+        this.devBtn.setAttribute("aria-pressed", next ? "true" : "false");
+        this.renderDevBanner();
+        if (next) installDevShortcut();
+        else removeDevShortcut();
+        toast(next ? text.devOn : text.devOff, "info");
+    }
+
+    renderDevBanner() {
+        const text = strings();
+        if (!this.devBanner) return;
+        this.devBanner.classList.toggle("is-hidden", !DEV.enabled);
+        if (!DEV.enabled) {
+            this.devBanner.innerHTML = "";
+            return;
+        }
+        this.devBanner.innerHTML = "";
+
+        const head = el("div", "xb-wf-devbanner-head");
+        head.append(el("span", "xb-wf-devdout", "●"));
+        head.append(el("span", "xb-wf-devtitle", text.devOn));
+
+        const target = el("span", "xb-wf-devtarget");
+        target.textContent = DEV.slug
+            ? `${text.devTarget}：${DEV.title} (${DEV.slug})`
+            : text.devNoTarget;
+
+        const saveBtn = el("button", "xb-wf-devbtn-save", text.devSave);
+        saveBtn.type = "button";
+        saveBtn.disabled = !DEV.slug;
+        saveBtn.addEventListener("click", () => this.saveDev());
+
+        const exitBtn = el("button", "xb-wf-devbtn-exit", text.devExit);
+        exitBtn.type = "button";
+        exitBtn.addEventListener("click", () => this.toggleDevMode(false));
+
+        const actions = el("div", "xb-wf-devactions");
+        actions.append(saveBtn, exitBtn);
+
+        const hint = el("div", "xb-wf-devhint", DEV.slug ? text.devActiveHint : text.devHint);
+
+        this.devBanner.append(head, target, actions, hint);
+    }
+
+    async saveDev() {
+        const text = strings();
+        if (!DEV.slug) {
+            toast(text.devNeedOpen, "warn");
+            return;
+        }
+        try {
+            await saveToBundle();
+            toast(`${text.devSaved}：${DEV.slug}`, "success");
+            this.renderDevBanner();
+        } catch (error) {
+            console.error("[XB_ToolBox] 保存内置工作流失败", error);
+            toast(`${text.devSaveFailed}${error?.message ? `: ${error.message}` : ""}`, "error");
+        }
     }
 
     /** 「全部类型」下拉：工作流页列图片/视频/音乐/语音/文本，提示词页列提示词分组，带数量 */
@@ -919,6 +1100,13 @@ class WorkflowModal {
         document.body.style.overflow = this.previousOverflow || "";
         this.backdrop = null;
         activeModal = null;
+
+        // 关闭面板即退出开发者模式；但如果刚从这个面板打开了内置工作流（面板会自动关闭），
+        // 则保留模式，让用户继续编辑并 Ctrl+S 回写，直到手动退出。
+        if (DEV.enabled && !DEV.slug) {
+            devReset();
+            removeDevShortcut();
+        }
     }
 }
 
@@ -1134,6 +1322,59 @@ class WorkflowPanel {
 }
 
 let activeModal = null;
+
+/**
+ * 开发者模式下接管 Ctrl+S / Cmd+S：不弹 ComfyUI 的另存为，而是把当前画布回写内置文件。
+ * 只在「当前激活标签页就是开发者模式打开的那份副本」时接管，避免误伤用户自己的工作流。
+ */
+let devShortcutHandler = null;
+
+function devTargetIsActive() {
+    if (!DEV.slug || !DEV.path) return false;
+    return (app.extensionManager?.workflow?.activeWorkflow?.path || "") === DEV.path;
+}
+
+function devTargetStillOpen() {
+    const store = app.extensionManager?.workflow;
+    if (!store || !DEV.path) return true;
+    return Boolean(store.getWorkflowByPath?.(DEV.path)) && Boolean(store.isOpen?.(store.getWorkflowByPath(DEV.path)));
+}
+
+function installDevShortcut() {
+    if (devShortcutHandler) return;
+    devShortcutHandler = (event) => {
+        const key = String(event.key || "").toLowerCase();
+        if (key !== "s" || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+        if (!DEV.enabled) return;
+        // 目标副本已被关掉 → 自动退出，交回 ComfyUI 原生保存
+        if (!devTargetStillOpen()) {
+            devReset();
+            removeDevShortcut();
+            return;
+        }
+        if (!devTargetIsActive()) {
+            toast(strings().devNeedOpen, "warn");
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        saveToBundle()
+            .then(() => toast(`${strings().devSaved}：${DEV.slug}`, "success"))
+            .catch((error) => {
+                console.error("[XB_ToolBox] 保存内置工作流失败", error);
+                toast(`${strings().devSaveFailed}${error?.message ? `: ${error.message}` : ""}`, "error");
+            });
+    };
+    document.addEventListener("keydown", devShortcutHandler, true);
+}
+
+function removeDevShortcut() {
+    if (!devShortcutHandler) return;
+    document.removeEventListener("keydown", devShortcutHandler, true);
+    devShortcutHandler = null;
+}
 
 function openGalleryModal() {
     try {

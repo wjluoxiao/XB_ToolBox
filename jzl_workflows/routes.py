@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -152,6 +153,19 @@ def _prompt_image_files(locale: str) -> dict[str, Path]:
     return files
 
 
+def _save_template(name: str, payload: dict) -> int:
+    """把工作流写回 data/<name>（直接覆盖，不备份）。返回写入字节数。"""
+    target = (ROOT / name).resolve()
+    if target.parent != ROOT:
+        raise ValueError("path escapes data dir")
+
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, target)
+    return len(text.encode("utf-8"))
+
+
 def register_routes():
     from server import PromptServer
 
@@ -217,4 +231,37 @@ def register_routes():
         return web.FileResponse(
             target,
             headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @routes.post("/xb_toolbox/dev/save/{filename}")
+    async def save_template(request):
+        """开发者模式：把面板里打开的工作流覆盖回内置文件。
+
+        只允许清单里登记过的 ``<name>.json``；清单本身（index*.json）不可写。
+        直接覆盖（不备份），写盘用临时文件 + 原子替换，避免写一半损坏。
+        """
+        filename = request.match_info.get("filename", "")
+        if (
+            not _SAFE_NAME.match(filename)
+            or not filename.endswith(".json")
+            or filename in MANIFESTS
+            or filename not in _allowed_files()
+        ):
+            raise web.HTTPForbidden(text="template not writable")
+
+        try:
+            payload = await request.json()
+        except (ValueError, UnicodeDecodeError):
+            raise web.HTTPBadRequest(text="invalid json")
+        if not isinstance(payload, dict) or not isinstance(payload.get("nodes"), list):
+            raise web.HTTPBadRequest(text="not a workflow")
+
+        try:
+            size = _save_template(filename, payload)
+        except (OSError, ValueError) as error:
+            raise web.HTTPInternalServerError(text=str(error))
+
+        return web.json_response(
+            {"ok": True, "file": filename, "size": size},
+            headers={"Cache-Control": "no-store"},
         )
