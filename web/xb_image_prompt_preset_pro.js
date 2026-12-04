@@ -3626,11 +3626,13 @@ function xbrRenderLlm(body, node, draft, ctx) {
     const lists = xbrModelLists || { model: [], mmproj: ["None"], chat_handler: ["None"] };
     const llm = s.model;
     const models = lists.model.length ? lists.model : (llm.model ? [llm.model] : []);
-    if (!llm.model && models.length) llm.model = models[0];
+    if (models.length && !models.includes(llm.model)) llm.model = models[0];
+    const mmprojs = lists.mmproj.includes("None") ? lists.mmproj : [...lists.mmproj, "None"];
+    if (!mmprojs.includes(llm.mmproj)) llm.mmproj = mmprojs[0];
     body.append(field("强制卸载", checkboxControl(s.run.force_offload, "LLM 用完即卸载，释放显存", (v) => { s.run.force_offload = v; })));
     if (models.length) body.append(field("模型", selectControl(models, llm.model, (v) => { llm.model = v; })));
     else body.append(field("模型", xbrTextControl(llm.model, "未找到本地 LLM 模型（.gguf 放到 models/LLM）", (v) => { llm.model = v; })));
-    body.append(field("视觉模块 mmproj", selectControl(lists.mmproj.length ? lists.mmproj : ["None"], llm.mmproj, (v) => { llm.mmproj = v; })));
+    body.append(field("视觉模块 mmproj", selectControl(mmprojs, llm.mmproj, (v) => { llm.mmproj = v; })));
     body.append(field("Chat Handler", selectControl(lists.chat_handler.length ? lists.chat_handler : ["None"], llm.chat_handler, (v) => { llm.chat_handler = v; })));
     body.append(field("上下文长度 n_ctx", xbrNumberControl(llm.n_ctx, { min: 1024, max: 327680, step: 128 }, (v) => { llm.n_ctx = Math.round(v); })));
     body.append(field("显存上限 vram_limit (GB)", xbrNumberControl(llm.vram_limit, { min: -1, max: 1024, step: 1 }, (v) => { llm.vram_limit = Math.round(v); })));
@@ -4549,6 +4551,7 @@ async function xbrOpenModal(node, panelId) {
     try { xbrSyncSkillWidget(node); } catch (_) {}
   }
   if (panelId === "llm") {
+    await xbrLoadModelLists();
     try {
       const r = await xbrApiGet();
       apiSaved = xbrNormApi(r.settings);
@@ -4603,7 +4606,6 @@ async function xbrOpenModal(node, panelId) {
     catch (e) { body.append(el("div", "color:#e55;font-size:12px;", "面板渲染失败：" + ((e && e.message) || e))); }
   }
   renderInto();
-  if (panelId === "llm" && xbrModelLists === null) xbrLoadModelLists().then(() => ctx.rerender());
 }
 
 /* ── 按钮区 / 提示词框标题行 / 参数设定显示 / 锁定 ─────────── */
