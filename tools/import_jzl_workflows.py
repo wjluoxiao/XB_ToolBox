@@ -60,6 +60,9 @@ CATEGORY_TYPES = {
 
 # 英文标题用的术语表；长词在前，避免「文生图」先吃掉「文生图基础工作流」
 TERMS = [
+    ("短剧导演台V9", "Short Drama Director Console V9"),
+    ("短剧导演台", "Short Drama Director Console"),
+    ("短剧创作", "Short Drama Creation"),
     ("人物替换", "Character Replacement"),
     ("视频全能编辑", "All-in-One Video Edit"),
     ("歌曲创作（单人）", "Song Creation (Solo)"),
@@ -133,10 +136,11 @@ def display_title(stem: str) -> str:
 def main() -> int:
     if len(sys.argv) < 2:
         print("usage: python tools/import_jzl_workflows.py <source_dir> "
-              "[--only <Category>[,<Category>...]] [--dry-run]")
+              "[--only <Category>[,<Category>...]] [--append] [--dry-run]")
         return 2
     source = sys.argv[1]
     dry_run = "--dry-run" in sys.argv
+    append = "--append" in sys.argv
 
     only = None
     if "--only" in sys.argv:
@@ -166,6 +170,10 @@ def main() -> int:
 
     # 增量模式：只同步指定分类，保留其余分类的既有数据与清单条目
     incremental = only is not None
+    # 追加模式：编号沿用文件名前缀，已存在的同名 slug 覆盖，其余不动
+    if append and not incremental:
+        print("--append 需要配合 --only 指定分类")
+        return 2
 
     thumb_source = None
     for name in sorted(os.listdir(source)):
@@ -186,7 +194,13 @@ def main() -> int:
         seen_en = {}
         for index, filename in enumerate(files, start=1):
             stem = os.path.splitext(filename)[0]
-            slug = f"{slug_base}_{index:02d}"
+            if append:
+                # 追加模式：slug 序号沿用文件名里的编号，避免与已内置的 01..N 冲突
+                match = re.match(r"^(\d+)", stem)
+                number = int(match.group(1)) if match else index
+            else:
+                number = index
+            slug = f"{slug_base}_{number:02d}"
             en = english_title(stem)
             if CJK.search(en):
                 unresolved.append((filename, en))
@@ -238,7 +252,9 @@ def main() -> int:
     for name in os.listdir(data_dir):
         if name.lower().endswith((".json", ".webp")) and not name.startswith("index"):
             if incremental:
-                # 增量模式只清掉「本次同步分类」的旧文件
+                # 追加模式一律不动既有文件；增量模式只清掉「本次同步分类」的旧文件
+                if append:
+                    continue
                 slug = name.split("-")[0].split(".")[0]
                 owner = next((c for c, s in SLUGS.items() if slug.startswith(s + "_")), None)
                 if owner not in categories:
@@ -275,6 +291,29 @@ def main() -> int:
     def merge(existing: list, fresh: list) -> list:
         """增量模式：用新分组替换同名分组，其余分组原样保留（按原标题顺序）。"""
         by_title = {group.get("title"): group for group in fresh if isinstance(group, dict)}
+        if append:
+            # 追加模式：同名分组里按条目名合并，保留既有条目，只新增/覆盖本次的
+            merged, touched = [], set()
+            for group in existing:
+                title = group.get("title") if isinstance(group, dict) else None
+                if title in by_title:
+                    incoming = by_title[title].get("templates", [])
+                    incoming_by_name = {t.get("name"): t for t in incoming if isinstance(t, dict)}
+                    templates = []
+                    for tpl in group.get("templates", []):
+                        name = tpl.get("name")
+                        templates.append(incoming_by_name.get(name, tpl))
+                        incoming_by_name.pop(name, None)
+                    templates.extend(incoming_by_name.values())
+                    merged.append(dict(group, templates=templates))
+                    touched.add(title)
+                else:
+                    merged.append(group)
+            for title, group in by_title.items():
+                if title not in touched:
+                    merged.append(group)
+            return merged
+
         merged, seen = [], set()
         for group in existing:
             title = group.get("title") if isinstance(group, dict) else None

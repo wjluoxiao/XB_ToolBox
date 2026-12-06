@@ -281,16 +281,18 @@ XB_ToolBox/
 想留档自己 `Ctrl+S` 存到本地即可，之后那份就是你的；再次点同一个卡片会再给一份干净的副本
 （旧的还在时会命名为 `标题 (2)`、`标题 (3)`）。
 
-当前内置 **16 个分类 / 81 个工作流**。整批同步用脚本完成，源目录按
+当前内置 **16 个分类 / 83 个工作流**。整批同步用脚本完成，源目录按
 `<分类>/<编号>-<标题>.json` 组织，预览图取根目录的 `界面图.png`：
 
 ```bash
 python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0"             # 整批同步
 python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --only "Qwen-image-2.1"   # 只同步指定分类
+python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --only "MiniMax-H3" --append   # 只追加新工作流
 python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # 只看映射结果
 ```
 
 > 源目录只剩部分分类时请用 `--only`，否则整批同步会把其它分类一并清掉。
+> 只想新增几个工作流（源目录里只放这几个）时加 `--append`：slug 序号沿用文件名开头的编号，已有条目保留。
 
 #### 🛠 开发者模式
 
