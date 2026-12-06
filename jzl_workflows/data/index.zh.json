@@ -608,51 +608,6 @@
         "title": "04-MiniMax-H3-image 多图编辑",
         "description": "04-MiniMax-H3-image 多图编辑",
         "username": "机智罗"
-      },
-      {
-        "name": "minimaximage_05",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_05-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "测试-MiniMax-H3-image 单图编辑",
-        "description": "测试-MiniMax-H3-image 单图编辑",
-        "username": "机智罗"
-      },
-      {
-        "name": "minimaximage_06",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_06-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "测试-MiniMax-H3-image 文生图",
-        "description": "测试-MiniMax-H3-image 文生图",
-        "username": "机智罗"
-      },
-      {
-        "name": "minimaximage_07",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_07-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "测试-MiniMax-H3-image 文生图2",
-        "description": "测试-MiniMax-H3-image 文生图2",
-        "username": "机智罗"
       }
     ]
   },
