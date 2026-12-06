@@ -132,10 +132,19 @@ def display_title(stem: str) -> str:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("usage: python tools/import_jzl_workflows.py <source_dir> [--dry-run]")
+        print("usage: python tools/import_jzl_workflows.py <source_dir> "
+              "[--only <Category>[,<Category>...]] [--dry-run]")
         return 2
     source = sys.argv[1]
     dry_run = "--dry-run" in sys.argv
+
+    only = None
+    if "--only" in sys.argv:
+        index = sys.argv.index("--only")
+        if index + 1 >= len(sys.argv):
+            print("--only 需要跟一个分类名")
+            return 2
+        only = [name.strip() for name in sys.argv[index + 1].split(",") if name.strip()]
 
     data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "jzl_workflows", "data")
@@ -145,9 +154,18 @@ def main() -> int:
 
     categories = [name for name in sorted(os.listdir(source))
                   if os.path.isdir(os.path.join(source, name)) and name in SLUGS]
+    if only:
+        missing = [name for name in only if name not in categories]
+        if missing:
+            print(f"源目录里找不到这些分类: {', '.join(missing)}")
+            return 2
+        categories = [name for name in categories if name in only]
     if not categories:
         print(f"no known category folders under {source}")
         return 2
+
+    # 增量模式：只同步指定分类，保留其余分类的既有数据与清单条目
+    incremental = only is not None
 
     thumb_source = None
     for name in sorted(os.listdir(source)):
@@ -198,11 +216,7 @@ def main() -> int:
                 print(f"  {filename} -> {en}")
         return 0
 
-    for name in os.listdir(data_dir):
-        if name.lower().endswith((".json", ".webp")) and not name.startswith("index"):
-            os.remove(os.path.join(data_dir, name))
-            skipped.append(name)
-
+    # 先备好缩略图（必须在清理旧文件之前读取），再清理旧文件
     thumb_bytes = None
     if thumb_source:
         image = Image.open(thumb_source).convert("RGBA")
@@ -211,6 +225,26 @@ def main() -> int:
         with open(tmp, "rb") as handle:
             thumb_bytes = handle.read()
         os.remove(tmp)
+    else:
+        # 源目录没给图时，沿用插件里现成的统一缩略图，避免清空后没有预览图
+        for name in sorted(os.listdir(data_dir)):
+            if name.lower().endswith("-1.webp"):
+                with open(os.path.join(data_dir, name), "rb") as handle:
+                    thumb_bytes = handle.read()
+                break
+        if thumb_bytes:
+            print("未找到界面图.png，沿用现有统一缩略图")
+
+    for name in os.listdir(data_dir):
+        if name.lower().endswith((".json", ".webp")) and not name.startswith("index"):
+            if incremental:
+                # 增量模式只清掉「本次同步分类」的旧文件
+                slug = name.split("-")[0].split(".")[0]
+                owner = next((c for c, s in SLUGS.items() if slug.startswith(s + "_")), None)
+                if owner not in categories:
+                    continue
+            os.remove(os.path.join(data_dir, name))
+            skipped.append(name)
 
     def build(locale: str, username: str):
         payload = []
@@ -238,6 +272,22 @@ def main() -> int:
             })
         return payload
 
+    def merge(existing: list, fresh: list) -> list:
+        """增量模式：用新分组替换同名分组，其余分组原样保留（按原标题顺序）。"""
+        by_title = {group.get("title"): group for group in fresh if isinstance(group, dict)}
+        merged, seen = [], set()
+        for group in existing:
+            title = group.get("title") if isinstance(group, dict) else None
+            if title in by_title:
+                merged.append(by_title[title])
+                seen.add(title)
+            else:
+                merged.append(group)
+        for title, group in by_title.items():
+            if title not in seen:
+                merged.append(group)
+        return merged
+
     for category, entries in groups:
         for entry in entries:
             shutil.copyfile(entry["source"], os.path.join(data_dir, f"{entry['slug']}.json"))
@@ -247,7 +297,15 @@ def main() -> int:
 
     for locale, filename in (("en", "index.json"), ("zh", "index.zh.json")):
         payload = build(locale, "JZL" if locale == "en" else "机智罗")
-        with open(os.path.join(data_dir, filename), "w", encoding="utf-8", newline="\n") as handle:
+        path = os.path.join(data_dir, filename)
+        if incremental and os.path.isfile(path):
+            try:
+                existing = json.loads(open(path, encoding="utf-8").read())
+            except (OSError, ValueError):
+                existing = None
+            if isinstance(existing, list):
+                payload = merge(existing, payload)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
             handle.write("\n")
 

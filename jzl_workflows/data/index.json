@@ -608,51 +608,6 @@
         "title": "MiniMax-H3-image Multi-Image Edit",
         "description": "MiniMax-H3-image Multi-Image Edit",
         "username": "JZL"
-      },
-      {
-        "name": "minimaximage_05",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_05-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "Test - MiniMax-H3-image Single Image Edit",
-        "description": "Test - MiniMax-H3-image Single Image Edit",
-        "username": "JZL"
-      },
-      {
-        "name": "minimaximage_06",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_06-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "Test - MiniMax-H3-image Text to Image",
-        "description": "Test - MiniMax-H3-image Text to Image",
-        "username": "JZL"
-      },
-      {
-        "name": "minimaximage_07",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "minimaximage_07-1.webp"
-        ],
-        "tags": [
-          "MiniMax-image"
-        ],
-        "title": "Test - MiniMax-H3-image Text to Image 2",
-        "description": "Test - MiniMax-H3-image Text to Image 2",
-        "username": "JZL"
       }
     ]
   },
@@ -749,11 +704,26 @@
     "templates": [
       {
         "name": "qwen21_01",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
           "qwen21_01-1.webp"
+        ],
+        "tags": [
+          "Qwen-image-2.1"
+        ],
+        "title": "Qwen-image-2.1-turbo Text to Image",
+        "description": "Qwen-image-2.1-turbo Text to Image",
+        "username": "JZL"
+      },
+      {
+        "name": "qwen21_02",
+        "date": "2026-12-06",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "qwen21_02-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -763,12 +733,12 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_02",
-        "date": "2026-11-29",
+        "name": "qwen21_03",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
-          "qwen21_02-1.webp"
+          "qwen21_03-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -778,12 +748,12 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_03",
-        "date": "2026-11-29",
+        "name": "qwen21_04",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
-          "qwen21_03-1.webp"
+          "qwen21_04-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -793,12 +763,12 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_04",
-        "date": "2026-11-29",
+        "name": "qwen21_05",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
-          "qwen21_04-1.webp"
+          "qwen21_05-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -808,12 +778,12 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_05",
-        "date": "2026-11-29",
+        "name": "qwen21_06",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
-          "qwen21_05-1.webp"
+          "qwen21_06-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -823,12 +793,12 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_06",
-        "date": "2026-11-29",
+        "name": "qwen21_07",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
-          "qwen21_06-1.webp"
+          "qwen21_07-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"
@@ -838,23 +808,8 @@
         "username": "JZL"
       },
       {
-        "name": "qwen21_07",
-        "date": "2026-11-29",
-        "openSource": true,
-        "minComfyUIVersion": "0.0.0",
-        "thumbnail": [
-          "qwen21_07-1.webp"
-        ],
-        "tags": [
-          "Qwen-image-2.1"
-        ],
-        "title": "Qwen-image-2.1 Controlled Generation-A",
-        "description": "Qwen-image-2.1 Controlled Generation-A",
-        "username": "JZL"
-      },
-      {
         "name": "qwen21_08",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -863,17 +818,32 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "Qwen-image-2.1 Controlled Generation-B",
-        "description": "Qwen-image-2.1 Controlled Generation-B",
+        "title": "Qwen-image-2.1 Controlled Generation",
+        "description": "Qwen-image-2.1 Controlled Generation",
         "username": "JZL"
       },
       {
         "name": "qwen21_09",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
           "qwen21_09-1.webp"
+        ],
+        "tags": [
+          "Qwen-image-2.1"
+        ],
+        "title": "Qwen-image-2.1-turbo Outpainting",
+        "description": "Qwen-image-2.1-turbo Outpainting",
+        "username": "JZL"
+      },
+      {
+        "name": "qwen21_10",
+        "date": "2026-12-06",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "qwen21_10-1.webp"
         ],
         "tags": [
           "Qwen-image-2.1"

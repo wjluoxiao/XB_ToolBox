@@ -704,7 +704,7 @@
     "templates": [
       {
         "name": "qwen21_01",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -713,13 +713,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "01-Qwen-image-2.1 文生图",
-        "description": "01-Qwen-image-2.1 文生图",
+        "title": "01-Qwen-image-2.1-turbo 文生图",
+        "description": "01-Qwen-image-2.1-turbo 文生图",
         "username": "机智罗"
       },
       {
         "name": "qwen21_02",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -728,13 +728,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "02-Qwen-image-2.1 文生图 进阶",
-        "description": "02-Qwen-image-2.1 文生图 进阶",
+        "title": "02-Qwen-image-2.1 文生图",
+        "description": "02-Qwen-image-2.1 文生图",
         "username": "机智罗"
       },
       {
         "name": "qwen21_03",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -743,13 +743,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "03-Qwen-image-2.1 单图编辑",
-        "description": "03-Qwen-image-2.1 单图编辑",
+        "title": "03-Qwen-image-2.1 文生图 进阶",
+        "description": "03-Qwen-image-2.1 文生图 进阶",
         "username": "机智罗"
       },
       {
         "name": "qwen21_04",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -758,13 +758,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "04-Qwen-image-2.1 多图编辑",
-        "description": "04-Qwen-image-2.1 多图编辑",
+        "title": "04-Qwen-image-2.1 单图编辑",
+        "description": "04-Qwen-image-2.1 单图编辑",
         "username": "机智罗"
       },
       {
         "name": "qwen21_05",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -773,13 +773,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "05-Qwen-image-2.1 多图编辑 进阶",
-        "description": "05-Qwen-image-2.1 多图编辑 进阶",
+        "title": "05-Qwen-image-2.1 多图编辑",
+        "description": "05-Qwen-image-2.1 多图编辑",
         "username": "机智罗"
       },
       {
         "name": "qwen21_06",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -788,13 +788,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "06-Qwen-image-2.1 手绘生图",
-        "description": "06-Qwen-image-2.1 手绘生图",
+        "title": "06-Qwen-image-2.1 多图编辑 进阶",
+        "description": "06-Qwen-image-2.1 多图编辑 进阶",
         "username": "机智罗"
       },
       {
         "name": "qwen21_07",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -803,13 +803,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "07-Qwen-image-2.1 控制生图-A",
-        "description": "07-Qwen-image-2.1 控制生图-A",
+        "title": "07-Qwen-image-2.1 手绘生图",
+        "description": "07-Qwen-image-2.1 手绘生图",
         "username": "机智罗"
       },
       {
         "name": "qwen21_08",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -818,13 +818,13 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "08-Qwen-image-2.1 控制生图-B",
-        "description": "08-Qwen-image-2.1 控制生图-B",
+        "title": "08-Qwen-image-2.1 控制生图",
+        "description": "08-Qwen-image-2.1 控制生图",
         "username": "机智罗"
       },
       {
         "name": "qwen21_09",
-        "date": "2026-11-29",
+        "date": "2026-12-06",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -833,8 +833,23 @@
         "tags": [
           "Qwen-image-2.1"
         ],
-        "title": "09-Qwen-image-2.1 图像扩展",
-        "description": "09-Qwen-image-2.1 图像扩展",
+        "title": "09-Qwen-image-2.1-turbo 图像扩展",
+        "description": "09-Qwen-image-2.1-turbo 图像扩展",
+        "username": "机智罗"
+      },
+      {
+        "name": "qwen21_10",
+        "date": "2026-12-06",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "qwen21_10-1.webp"
+        ],
+        "tags": [
+          "Qwen-image-2.1"
+        ],
+        "title": "10-Qwen-image-2.1 图像扩展",
+        "description": "10-Qwen-image-2.1 图像扩展",
         "username": "机智罗"
       }
     ]
