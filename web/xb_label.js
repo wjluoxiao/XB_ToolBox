@@ -107,6 +107,120 @@ function measureTextWidth(fontSize, lines) {
     }
 }
 
+// 节点尺寸（选中外框 = node.size）与贴纸的实测关系（Nodes 2.0）：
+//   · 贴纸行高 = 文字「墨迹」高度（画一遍再扫 alpha 得到的真实上下沿）。
+//     canvas 的 actualBoundingBoxDescent 对 CJK 偏大（把字体 descent 空白也算进去），
+//     直接用会让外框底部空一截 —— 用户报障「下边的缝隙太大」就是它。
+//   · 墨迹在行盒里还会整体偏上（字体 ascent/descent 不对称），所以再用 dy 把它垂直居中。
+//   · node.size[1] = 贴纸高 + 上下各 8px
+//   · node.size[0] = 墨迹宽 + 内边距 + 4（左右各 2px；前端给 widget 行留的 12px 拖拽列会被清掉）
+// 全部是「绝对值」：绝不做「当前值 + 差值」的累加（会无限长高）。
+const LABEL_NODE_V_GAP = 8;
+const LABEL_NODE_W_PAD = 4;
+
+const _xbInkCache = new Map();
+
+/** 量一行字的真实墨迹边界（相对基线）：把字画到离屏 canvas 上扫 alpha，跳过空白行/列。 */
+function _rasterInk(fontSize, text) {
+    try {
+        const probe = document.createElement("canvas").getContext("2d");
+        probe.font = fontSize + "px Arial";
+        const mx = probe.measureText(text || " ");
+        const padX = 4;
+        const padY = Math.ceil(fontSize * 1.2) + 4;
+        const cw = Math.max(1, Math.ceil(mx.width) + padX * 2);
+        const ch = padY * 2 + Math.ceil(fontSize * 2);
+        const cv = document.createElement("canvas");
+        cv.width = cw;
+        cv.height = ch;
+        const g = cv.getContext("2d");
+        g.font = fontSize + "px Arial";
+        g.textBaseline = "alphabetic";
+        g.fillStyle = "#fff";
+        const baseline = padY;
+        g.fillText(text || " ", padX, baseline);
+        const data = g.getImageData(0, 0, cw, ch).data;
+        let top = -1, bottom = -1, left = -1, right = -1;
+        for (let y = 0; y < ch; y++) {
+            for (let x = 0; x < cw; x++) {
+                if (data[(y * cw + x) * 4 + 3] > 8) {
+                    if (top < 0) top = y;
+                    bottom = y;
+                    if (left < 0 || x < left) left = x;
+                    if (x > right) right = x;
+                }
+            }
+        }
+        if (top < 0) return null;
+        return { asc: baseline - top, desc: bottom - baseline, width: right - left + 1 };
+    } catch (_) {
+        return null;
+    }
+}
+
+/** 量整段文字的墨迹盒子 + 让墨迹在行盒里垂直居中的 dy。 */
+function measureInk(fontSize, lines) {
+    const key = fontSize + "|" + lines.join("\u0001");
+    const hit = _xbInkCache.get(key);
+    if (hit) return hit;
+    let asc = 0, desc = 0, width = 1, advW = 1;
+    let fbAsc = fontSize * 0.9, fbDesc = fontSize * 0.21;
+    try {
+        _xbMeasureCtx = _xbMeasureCtx || document.createElement("canvas").getContext("2d");
+        _xbMeasureCtx.font = fontSize + "px Arial";
+        const m0 = _xbMeasureCtx.measureText(lines[0] || " ");
+        const fa = Number(m0.fontBoundingBoxAscent);
+        const fd = Number(m0.fontBoundingBoxDescent);
+        if (Number.isFinite(fa) && fa > 0) fbAsc = fa;
+        if (Number.isFinite(fd) && fd > 0) fbDesc = fd;
+    } catch (_) { /* 用默认经验值 */ }
+    for (const s of lines) {
+        try {
+            advW = Math.max(advW, _xbMeasureCtx.measureText(s || " ").width);
+        } catch (_) { /* ignore */ }
+        const ink = _rasterInk(fontSize, s);
+        if (ink) {
+            asc = Math.max(asc, ink.asc);
+            desc = Math.max(desc, ink.desc);
+            width = Math.max(width, ink.width);
+        } else {
+            asc = Math.max(asc, fontSize * 0.85);
+            desc = Math.max(desc, fontSize * 0.1);
+        }
+    }
+    const lineH = Math.max(1, Math.ceil(asc + desc));
+    // DOM 行盒高 = lineH 时，基线在行盒里的位置（半行距 + 字体 ascent）
+    const baselineInBox = (lineH - (fbAsc + fbDesc)) / 2 + fbAsc;
+    const inkTop = baselineInBox - asc;          // 墨迹上沿（相对行盒顶部，可能为负）
+    const inkBottom = baselineInBox + desc;      // 墨迹下沿
+    // 让「墨迹中心」与「行盒中心」重合：dy = 盒中心 − 墨迹中心
+    const dy = Math.round((lineH / 2 - (inkTop + inkBottom) / 2) * 10) / 10;
+    // 宽度用 advance（DOM 文本框宽度）；墨迹宽只用来判断有没有字
+    const out = { ascent: asc, descent: desc, lineH, dy,
+                  width: Math.max(1, Math.ceil(width), Math.ceil(advW)) };
+    if (_xbInkCache.size > 200) _xbInkCache.clear();
+    _xbInkCache.set(key, out);
+    return out;
+}
+
+/** 当前文字排版的实测尺寸（字号 / 内边距 / 行数 → 墨迹行高、文字块高度、墨迹宽）。 */
+function labelMetrics(node) {
+    const p = (node && node.properties) || {};
+    const fontSize = Math.max(1, Math.min(800, Number(p.fontSize) || 40));
+    const pad = Math.max(0, Number(p.padding) || 0);
+    const raw = String(node && node.title != null ? node.title : "").replace(/\\n/g, "\n").replace(/\n*$/, "");
+    const lines = raw.length === 0 ? [""] : raw.split("\n");
+    const ink = measureInk(fontSize, lines);
+    return { fontSize, pad, lines, ink, dy: ink.dy, lineH: ink.lineH,
+             inkW: ink.width, textH: ink.lineH * lines.length };
+}
+
+/** 贴纸（DOM widget 行）高度：文字块 + 上下内边距。 */
+function labelBoxHeight(node) {
+    const m = labelMetrics(node);
+    return Math.max(8, Math.ceil(m.textH + m.pad * 2));
+}
+
 function installDomLabel(node) {
     ensureXbLabelStyle();
     const el = document.createElement("div");
@@ -121,12 +235,17 @@ function installDomLabel(node) {
         "user-select:none",
     ].join(";");
 
+    // 文字放内层 span：外层 el 负责内边距/背景/圆角，内层只负责文字（并可用 translateY 微调居中）
+    const inkEl = document.createElement("span");
+    inkEl.style.cssText = "display:block;white-space:pre;will-change:transform;";
+    el.appendChild(inkEl);
+
     const w = node.addDOMWidget("xb_label_view", "xb_label_view", el, {
         serialize: false,
         hideOnZoom: false,
-        getMinHeight: () => 40,
+        getMinHeight: () => labelBoxHeight(node),
     });
-    sizeDomWidget(node, w, 40);
+    sizeDomWidget(node, w, labelBoxHeight(node));
     node.__xbLabelDom = w;
     node.__xbLabelEl = el;
 
@@ -151,29 +270,37 @@ function installDomLabel(node) {
     // Nodes 2.0 的 DOM 规则：节点根高度 = node.size[1] + 固定余量，贴纸(本元素)又比根小一圈。
     // 只按字号估 node.size 会让「文字横向溢出节点」「贴纸比文字高一截（背景大出一圈）」。
     // 这里按文字内容的实测尺寸与贴纸尺寸的差值，把 node.size 收敛到贴纸正好包住文字（两拍即稳定）。
+    // 前端会把「DOM widget 行容器」的高度写成 inline 的固定值并缓存（不会随我们改 min-height 收缩），
+    // 于是贴纸在那一大片里居中 → 外框上下空一大截。这里直接把行容器高度钉成贴纸高度。
+    const syncStickerRow = () => {
+        try {
+            const row = el.parentElement;
+            const wrap = row && row.parentElement && row.parentElement.parentElement;
+            if (!wrap) return;
+            const want = labelBoxHeight(node) + "px";
+            if (wrap.style.height !== want) wrap.style.height = want;
+            // 前端给普通 widget 行留了「12px 拖拽列 + 12px 右外边距」→ 贴纸会被挤在中间。
+            // 本节点的贴纸不吃交互（pointer-events:none），这两处直接清掉，外框才能贴住文字。
+            if (wrap.style.gridTemplateColumns !== "1fr") wrap.style.gridTemplateColumns = "1fr";
+            if (wrap.style.marginRight !== "0px") wrap.style.marginRight = "0px";
+            if (row.style.alignItems !== "center") row.style.alignItems = "center";
+        } catch (_) { /* ignore */ }
+    };
+
     const fitNodeToText = () => {
         try {
             if (!node.__xbLabelDom || !node.size || !el.isConnected) return;
-            const rng = document.createRange();
-            rng.selectNodeContents(el);
-            const rect = rng.getBoundingClientRect();
-            if (!rect || !rect.width) return;
-            const p = node.properties || {};
-            const fontSize = clamp(p.fontSize, 1, 800, 40);
-            const pad = Math.max(0, Number(p.padding) || 0);
-            const lineCount = Math.max(1, String(node.title ?? "").replace(/\\n/g, "\n").split("\n").length);
-            // ⚠️ getBoundingClientRect 是屏幕像素（含画布缩放），offsetWidth/offsetHeight 是布局像素，
-            //    两者不能直接相减：高倍缩放下差值会被反复累加 → 节点宽度失控膨胀。
-            const scale = Number(app?.canvas?.ds?.scale) || 1;
-            const needW = Math.ceil(rect.width / scale) + pad * 2;
-            const needH = Math.ceil(Math.max(rect.height / scale, fontSize * 1.15 * lineCount)) + pad * 2;
-            const dw = needW - el.offsetWidth;
-            const dh = needH - el.offsetHeight;
-            if (Math.abs(dw) <= 1 && Math.abs(dh) <= 1) return;
+            syncStickerRow();
+            // ⚠️ 一律算「绝对目标值」：贴纸行的高度由文字撑开、节点根还会自己长，
+            //    任何「当前值 + 差值」的反馈都会被这两者自我放大 → 节点下边缘一直往下跑。
+            const m = labelMetrics(node);
+            const box = Math.ceil(m.textH + m.pad * 2);
+            const targetW = Math.max(120, Math.ceil(m.inkW + m.pad * 2 + LABEL_NODE_W_PAD));
+            const targetH = Math.max(24, box + LABEL_NODE_V_GAP * 2);
             const curW = Math.round(node.size[0] || 0);
             const curH = Math.round(node.size[1] || 0);
-            const newW = Math.max(120, curW + Math.round(dw));
-            const newH = Math.max(24, curH + Math.round(dh));
+            const newW = Math.abs(targetW - curW) <= 1 ? curW : targetW;
+            const newH = Math.abs(targetH - curH) <= 1 ? curH : targetH;
             if (newW === curW && newH === curH) return;
             node.setSize?.([newW, newH]);
         } catch (_) { /* ignore */ }
@@ -187,9 +314,13 @@ function installDomLabel(node) {
         const lines = raw.length === 0 ? [""] : raw.split("\n");
         const angle = parseInt(p.angle) || 0;
 
-        el.textContent = lines.join("\n") || " ";
+        const metrics = labelMetrics(node);
+        inkEl.textContent = lines.join("\n") || " ";
+        // 墨迹在行盒里天生偏上（字体 ascent/descent 不对称）→ 用 dy 把墨迹压到垂直居中
+        inkEl.style.transform = metrics.dy ? `translateY(${metrics.dy}px)` : "";
         el.style.font = fontSize + "px Arial";
-        el.style.lineHeight = "1.15";
+        el.style.lineHeight = metrics.lineH + "px";
+        el.style.whiteSpace = "pre";
         el.style.color = p.fontColor || "#ffffff";
         el.style.textAlign = p.textAlign || "left";
         el.style.padding = pad + "px";
@@ -198,17 +329,16 @@ function installDomLabel(node) {
         el.style.borderRadius = clamp(p.borderRadius, 0, 400, 0) + "px";
         el.style.transform = angle ? `rotate(${angle}deg)` : "";
 
-        // 让节点尺寸跟着文字走（Nodes 2.0 下贴纸尺寸由节点尺寸 + 前端固定余量决定）：
-        //   · 宽 = 文字宽 + 内边距 + 节点左右留白（24）
-        //   · 高 = 行高总和 + 内边距 − 前端固定余量（贴纸高 = 节点高 + 10）
-        // 这两组余量是实测值，前端改版后由挂载后的 fitNodeToText() 按真实 DOM 再收口。
+        // 让节点尺寸跟着文字走：
+        //   · 宽 = 墨迹宽 + 内边距 + 24（DOM 行左右各 12px）
+        //   · 高 = 墨迹块高 + 内边距 + 上下各 8px（外框正好贴住字）
         try {
-            const maxW = measureTextWidth(fontSize, lines);
-            const textW = maxW > 0 ? maxW : Math.max(1, (node.size?.[0] || 320) - pad * 2 - 24);
-            const textH = fontSize * 1.15 * lines.length;
+            const m = labelMetrics(node);
+            if (node.__xbLabelDom) sizeDomWidget(node, node.__xbLabelDom, labelBoxHeight(node));
+            syncStickerRow();
             node.setSize?.([
-                Math.max(120, Math.round(textW + pad * 2 + 24)),
-                Math.max(24, Math.round(textH + pad * 2 - 10)),
+                Math.max(120, Math.round(m.inkW + m.pad * 2 + LABEL_NODE_W_PAD)),
+                Math.max(24, Math.round(m.textH + m.pad * 2) + LABEL_NODE_V_GAP * 2),
             ]);
         } catch (_) { /* ignore */ }
         try {
@@ -403,10 +533,11 @@ app.registerExtension({
             const raw = (this.title || "").replace(/\\n/g, "\n").replace(/\n*$/, "");
             const lines = raw.length === 0 ? [""] : raw.split("\n");
 
-            let maxW = 1;
-            lines.forEach(s => { const w = ctx.measureText(s).width; if (w > maxW) maxW = w; });
-            this.size[0] = maxW + pad * 2;
-            this.size[1] = fontSize * lines.length + pad * 2;
+            const ink = measureInk(fontSize, lines);
+            this.size[0] = Math.max(1, ink.width) + pad * 2;
+            // 行高 = 墨迹高（上沿 + 下沿）：既不裁字底，也不会在字上下留一圈空白
+            const lineH = ink.lineH;
+            this.size[1] = lineH * lines.length + pad * 2;
 
             if (angleDeg) {
                 const cx = this.size[0] / 2, cy = this.size[1] / 2;
@@ -434,11 +565,12 @@ app.registerExtension({
             }
 
             ctx.fillStyle = fontColor;
-            ctx.textBaseline = "top";
+            // 基线用 alphabetic + 墨迹上沿高度 → 文字正好落在 pad..pad+lineH 之间
+            ctx.textBaseline = "alphabetic";
             ctx.textAlign = textAlign;
 
             let tx = textAlign === "center" ? this.size[0] / 2 : textAlign === "right" ? this.size[0] - pad : pad;
-            lines.forEach((line, i) => ctx.fillText(line || " ", tx, pad + i * fontSize));
+            lines.forEach((line, i) => ctx.fillText(line || " ", tx, pad + i * lineH + ink.ascent));
 
             ctx.restore();
         };
