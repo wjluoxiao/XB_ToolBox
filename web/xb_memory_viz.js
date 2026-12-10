@@ -9,7 +9,24 @@ import {
     drawGraph, buildGraphSubmenu, initGraph,
 } from "./xb_memory_viz_graph.js";
 
-let pollInterval = 500;
+let pollInterval = 1000;
+// 设置面板驱动的运行时钩子；createPanel 会把主题/语言/停靠/图表高度等
+// 需要重建 DOM 的操作挂到这里，让「设置」和右键菜单共用同一套逻辑。
+const panelHooks = {};
+// 右键菜单和 ComfyUI 设置面板共用同一份状态：改任一处都同步到另一处。
+const RATE_SETTING_ID = "xb_toolbox.memory_viz.refresh";
+const SETTING_KEY_MAP = {
+    showCpuInMini: "xb_toolbox.memory_viz.mini.cpu",
+    showRamInMini: "xb_toolbox.memory_viz.mini.ram",
+    showVramInMini: "xb_toolbox.memory_viz.mini.vram",
+    showGpuInMini: "xb_toolbox.memory_viz.mini.gpu",
+    showDiskInMini: "xb_toolbox.memory_viz.mini.disk_io",
+    showPagefileInMini: "xb_toolbox.memory_viz.mini.pagefile",
+    showFaultsInMini: "xb_toolbox.memory_viz.mini.faults",
+    graphHeight: "xb_toolbox.memory_viz.graph_height",
+    theme: "xb_toolbox.memory_viz.theme",
+    lang: "xb_toolbox.memory_viz.lang",
+};
 const FADE_TICKS = 6;
 
 /* ── 条形进度：transform + 共享缓动循环 ─────────────────────────────────
@@ -1626,6 +1643,7 @@ function createPanel() {
             if (item.classList.contains("is-disabled")) return;
             setValue(!getValue());
             saveState({ [stateKey]: getValue() });
+            if (SETTING_KEY_MAP[stateKey]) _setSetting(SETTING_KEY_MAP[stateKey], getValue());
             render();
             // visible change kicks in on the next poll tick (<= pollInterval ms).
         });
@@ -1723,6 +1741,7 @@ function createPanel() {
     function setLang(l) {
         lang = l;
         saveState({ lang: l });
+        if (SETTING_KEY_MAP.lang) _setSetting(SETTING_KEY_MAP.lang, l === "en" ? "English" : "中文");
         // 更新迷你栏静态标签
         const m = mbRefs;
         if (m) {
@@ -1915,6 +1934,7 @@ function createPanel() {
             e.stopPropagation();
             pollInterval = ms;
             saveState({ pollInterval });
+            _setSetting(RATE_SETTING_ID, ms / 1000);
             renderPollItems();
             rootMenu.style.display = "none";
             closeAllSubmenus();
@@ -1953,6 +1973,7 @@ function createPanel() {
             e.stopPropagation();
             applyTheme(name);
             saveState({ theme: name });
+            if (SETTING_KEY_MAP.theme) _setSetting(SETTING_KEY_MAP.theme, name);
             renderThemeItems();
             rootMenu.style.display = "none";
             closeAllSubmenus();
@@ -2174,8 +2195,31 @@ function createPanel() {
     body._panel = panel;
     body._updateExecBtnState = updateExecBtnState;
 
+    // 让 ComfyUI 设置面板也能驱动这些需要重建 DOM 的选项。
+    panelHooks.applyTheme = (name) => { applyTheme(name); saveState({ theme: name }); };
+    panelHooks.applyLang = (l) => { setLang(l); };
+    panelHooks.applyFontSize = (s) => { setFontSize(s); };
+    panelHooks.applyDock = (mode) => {
+        if (mode === "float") undock();
+        else dock(mode === "right" ? "right" : "left");
+    };
+
     return body;
 }
+
+panelHooks.applyGraphHeight = (h) => {
+    const v = Math.max(20, Math.min(600, Math.round(Number(h) || graphHeight)));
+    graphHeight = v;
+    saveState({ graphHeight: v });
+    const c = refs && refs.graphCanvas;
+    if (!c) return;
+    c.style.height = v + "px";
+    const scale = (document.getElementById("aimdo-viz-panel") && document.getElementById("aimdo-viz-panel")._scale) || 1;
+    const r = c.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && refs.graphCtx) {
+        drawGraph(refs.graphCtx, r.width / scale, r.height / scale);
+    }
+};
 
 // persistent DOM refs to avoid re-querying / re-creating
 let refs = null;
@@ -2408,6 +2452,7 @@ function ensureStructure(body) {
             graphDrag = null;
             graphResize.classList.remove("is-dragging");
             saveState({ graphHeight });
+            if (SETTING_KEY_MAP.graphHeight) _setSetting(SETTING_KEY_MAP.graphHeight, graphHeight);
         }
     });
     body.appendChild(graphResize);
@@ -3213,6 +3258,172 @@ function renderData(body, data) {
     }
 }
 
+// ── ComfyUI 设置面板支持 ────────────────────────────────────────────────
+// 之前所有参数都藏在右键菜单里，且刷新间隔、显示项都是写死的默认值。
+// 这里把常用项提升到「设置 → XB_ToolBox → 硬件监控」，与右键菜单共用同一份
+// localStorage 状态，改动即时生效。
+function _getSetting(id, fallback) {
+    try {
+        const em = app.extensionManager && app.extensionManager.setting;
+        const v = em && typeof em.get === "function" ? em.get(id) : app.ui.settings.getSettingValue(id);
+        return v === undefined ? fallback : v;
+    } catch { return fallback; }
+}
+
+let _settingSyncGuard = false;
+function _setSetting(id, value) {
+    // 设置面板写入会同步触发 onChange；用重入锁避免「设置 ↔ 右键菜单」互相回写死循环。
+    if (_settingSyncGuard) return;
+    _settingSyncGuard = true;
+    try {
+        const em = app.extensionManager && app.extensionManager.setting;
+        if (em && typeof em.set === "function") {
+            const p = em.set(id, value);
+            if (p && typeof p.catch === "function") p.catch(() => {});
+        } else if (typeof app.ui.settings.setSettingValue === "function") {
+            app.ui.settings.setSettingValue(id, value);
+        }
+    } catch { /* 旧版前端没有写入接口时忽略，面板仍以 localStorage 为准 */ }
+    finally { _settingSyncGuard = false; }
+}
+
+function registerPanelSettings() {
+    const ID = {
+        rate: RATE_SETTING_ID,
+        theme: SETTING_KEY_MAP.theme,
+        lang: SETTING_KEY_MAP.lang,
+        dock: "xb_toolbox.memory_viz.dock",
+        graph: SETTING_KEY_MAP.graphHeight,
+        cpu: SETTING_KEY_MAP.showCpuInMini,
+        ram: SETTING_KEY_MAP.showRamInMini,
+        vram: SETTING_KEY_MAP.showVramInMini,
+        gpu: SETTING_KEY_MAP.showGpuInMini,
+        diskio: SETTING_KEY_MAP.showDiskInMini,
+        pagefile: SETTING_KEY_MAP.showPagefileInMini,
+        faults: SETTING_KEY_MAP.showFaultsInMini,
+    };
+    const CAT = ["XB_ToolBox", "硬件监控"];
+    const LANG_LABELS = { "中文": "zh", "English": "en" };
+    const DOCK_LABELS = { "顶栏左侧": "left", "顶栏右侧": "right", "浮动": "float" };
+
+    const applyRate = (value) => {
+        const sec = parseFloat(value);
+        const ms = Number.isFinite(sec) ? Math.min(5000, Math.max(250, Math.round(sec * 1000))) : 1000;
+        pollInterval = ms;
+        saveState({ pollInterval: ms });
+    };
+    const applyToggle = (key, setter, value) => {
+        const on = value === true || value === "true";
+        setter(on);
+        saveState({ [key]: on });
+    };
+    const applyTheme = (name) => {
+        if (!THEME_NAMES.includes(name)) return;
+        if (panelHooks.applyTheme) panelHooks.applyTheme(name);
+        else { currentTheme = name; saveState({ theme: name }); }
+    };
+    const applyLang = (label) => {
+        const key = LANG_LABELS[label] || (label === "en" ? "en" : "zh");
+        if (panelHooks.applyLang) panelHooks.applyLang(key);
+        else { lang = key; saveState({ lang: key }); }
+    };
+    const applyDock = (label) => {
+        const mode = DOCK_LABELS[label] || label;
+        if (panelHooks.applyDock) panelHooks.applyDock(mode);
+        else if (mode === "float") saveState({ docked: false });
+    };
+    const applyGraph = (value) => {
+        const h = parseInt(value, 10);
+        if (!Number.isFinite(h)) return;
+        if (panelHooks.applyGraphHeight) panelHooks.applyGraphHeight(h);
+        else { graphHeight = Math.max(20, Math.min(600, h)); saveState({ graphHeight }); }
+    };
+
+    app.ui.settings.addSetting({
+        id: ID.rate,
+        name: "刷新间隔 (秒)",
+        type: "slider",
+        attrs: { min: 0.25, max: 5, step: 0.25 },
+        defaultValue: 1,
+        tooltip: "硬件数据刷新间隔。ComfyUI 卡顿或日志拥堵时调大（2–5 秒更省资源）；需要更跟手可用 0.25–0.5 秒。",
+        category: [...CAT, "性能"],
+        onChange: applyRate,
+    });
+
+    const toggles = [
+        [ID.cpu, "显示 CPU", "showCpuInMini", (v) => { showCpuInMini = v; }, true],
+        [ID.ram, "显示内存", "showRamInMini", (v) => { showRamInMini = v; }, true],
+        [ID.vram, "显示显存", "showVramInMini", (v) => { showVramInMini = v; }, true],
+        [ID.gpu, "显示 GPU 利用率", "showGpuInMini", (v) => { showGpuInMini = v; }, true],
+        [ID.diskio, "显示硬盘读写", "showDiskInMini", (v) => { showDiskInMini = v; }, false],
+        [ID.pagefile, "显示页面文件", "showPagefileInMini", (v) => { showPagefileInMini = v; }, false],
+        [ID.faults, "显示缺页频率", "showFaultsInMini", (v) => { showFaultsInMini = v; }, false],
+    ];
+    for (const [id, name, key, setter, def] of toggles) {
+        app.ui.settings.addSetting({
+            id, name, type: "boolean", defaultValue: def,
+            category: [...CAT, "迷你视图"],
+            onChange: (v) => applyToggle(key, setter, v),
+        });
+    }
+
+    app.ui.settings.addSetting({
+        id: ID.theme, name: "主题", type: "combo",
+        options: THEME_NAMES.slice(), defaultValue: "default",
+        category: [...CAT, "外观"],
+        onChange: applyTheme,
+    });
+    app.ui.settings.addSetting({
+        id: ID.lang, name: "语言", type: "combo",
+        options: ["中文", "English"], defaultValue: "中文",
+        category: [...CAT, "外观"],
+        onChange: applyLang,
+    });
+    app.ui.settings.addSetting({
+        id: ID.dock, name: "面板位置", type: "combo",
+        options: ["顶栏左侧", "顶栏右侧", "浮动"], defaultValue: "顶栏左侧",
+        category: [...CAT, "外观"],
+        onChange: applyDock,
+    });
+    app.ui.settings.addSetting({
+        id: ID.graph, name: "历史图表高度", type: "slider",
+        attrs: { min: 20, max: 600, step: 5 }, defaultValue: 80,
+        category: [...CAT, "外观"],
+        onChange: applyGraph,
+    });
+
+    // 把右键菜单里已经保存过的选择迁移到设置面板，避免两套状态打架。
+    const saved = loadState();
+    if (saved.pollInterval) {
+        pollInterval = saved.pollInterval;
+        _setSetting(ID.rate, saved.pollInterval / 1000);
+    } else {
+        applyRate(_getSetting(ID.rate, 1));
+    }
+    if (typeof saved.theme === "string" && THEME_NAMES.includes(saved.theme)) {
+        currentTheme = saved.theme;
+        _setSetting(ID.theme, saved.theme);
+    }
+    if (saved.lang === "zh" || saved.lang === "en") {
+        lang = saved.lang;
+        _setSetting(ID.lang, saved.lang === "en" ? "English" : "中文");
+    }
+    if (typeof saved.graphHeight === "number") {
+        graphHeight = saved.graphHeight;
+        _setSetting(ID.graph, saved.graphHeight);
+    }
+    if (saved.docked === false) _setSetting(ID.dock, "浮动");
+    else if (saved.dockSide === "right") _setSetting(ID.dock, "顶栏右侧");
+    for (const [id, , key, setter, def] of toggles) {
+        if (typeof saved[key] === "boolean") {
+            setter(saved[key]);
+            _setSetting(id, saved[key]);
+        } else {
+            applyToggle(key, setter, _getSetting(id, def));
+        }
+    }
+}
+
 app.registerExtension({
     name: "aimdo.VRAMVisualization",
     async setup() {
@@ -3240,9 +3451,8 @@ app.registerExtension({
                     if (panel) panel.style.display = value ? "" : "none";
                 }
             });
+            registerPanelSettings();
         }
-        
-        if (!panelEnabled) return;  // 用户禁用了面板，不创建
         
         // wait for aimdo_viz.css so applyPalette can read CSS variables back into C —
         // canvas drawing needs real hex strings, not unresolved var() references.
@@ -3255,6 +3465,12 @@ app.registerExtension({
         // before teardown. The 10s interval bounds loss to ~1% of the 20-min buffer.
         window.addEventListener("beforeunload", saveHistory);
         const body = createPanel();
+        if (!panelEnabled) {
+            // 面板始终创建（否则之后再打开开关会找不到元素），只是不显示；
+            // 轮询循环会因 panelEnabled=false 而自动跳过，不产生额外开销。
+            const panel = document.getElementById("aimdo-viz-panel");
+            if (panel) panel.style.display = "none";
+        }
 
         api.addEventListener("execution_start", () => {
             execState.running = true;
@@ -3298,12 +3514,18 @@ app.registerExtension({
         });
 
         let pollTimer = null;
+        let pollErrors = 0;
         async function poll() {
             // Skip fetch when the tab is hidden or the panel is detached
             if (document.hidden || !body.isConnected || !panelEnabled) {
                 pollTimer = setTimeout(poll, pollInterval);
                 return;
             }
+            // 后端现在只返回后台线程采好的快照，正常情况下是毫秒级。
+            // 万一真的卡住（驱动/磁盘异常），这里超时放弃并退避，
+            // 避免请求无限堆积、把 ComfyUI 的日志/进度通道一起拖慢。
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), Math.max(4000, pollInterval * 4));
             try {
                 const params = [];
                 if (showDiskInMini) params.push("disk=1");
@@ -3315,17 +3537,28 @@ app.registerExtension({
                 // even when nothing is selected yet.
                 if (selectedDisks.length > 0 || wantDisksList) {
                     params.push("list_disks=1");
-                    wantDisksList = false;
                 }
                 const url = "/aimdo/vram" + (params.length ? "?" + params.join("&") : "");
-                const resp = await api.fetchApi(url);
+                const resp = await api.fetchApi(url, { signal: ctrl.signal, cache: "no-store" });
                 const data = await resp.json();
+                // 只有真正拿到硬盘列表才消费 one-shot 标志：快照可能比本次
+                // 参数旧一拍，提前清掉会让驱动器菜单一直空着。
+                if (Array.isArray(data.disks)) wantDisksList = false;
                 renderData(body, data);
+                pollErrors = 0;
             } catch (e) {
-                body.innerHTML = `<div style="color:#aa5555;">${_t("fetchError")}</div>`;
-                refs = null;
+                pollErrors = Math.min(pollErrors + 1, 4);
+                // 已有画面就保留最后一帧，避免偶发失败把整个面板清空重建。
+                if (!refs && pollErrors === 1) {
+                    body.innerHTML = `<div style="color:#aa5555;">${_t("fetchError")}</div>`;
+                }
+            } finally {
+                clearTimeout(timer);
             }
-            pollTimer = setTimeout(poll, pollInterval);
+            const delay = pollErrors
+                ? Math.min(pollInterval * Math.pow(2, pollErrors), 30000)
+                : pollInterval;
+            pollTimer = setTimeout(poll, delay);
         }
 
         // Wake immediately when the tab becomes visible

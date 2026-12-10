@@ -3,6 +3,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {}
 
 import logging
 import asyncio
+import json
 import ctypes
 import os
 import platform
@@ -734,45 +735,103 @@ def _detect_model_type(model_obj):
     return None
 routes = server.PromptServer.instance.routes
 
-# /aimdo/vram 的性能护栏：
+# /aimdo/vram 的性能护栏（参考 ComfyUI-Crystools 的固定频率采集）：
 #  · 整个采集过程都是同步阻塞的（CUDA/ROCm 查询、LHM 走 ADL、psutil、ctypes），
 #    绝不能在 aiohttp 事件循环里跑 —— 一旦某一次卡住（如驱动锁、慢盘、rocm-smi），
-#    整个 HTTP/WebSocket 服务会一起失去响应，表现就是「ComfyUI 假死」。
-#  · 多开浏览器标签时会同时轮询，这里只允许一个线程真正读硬件，其余复用最近结果。
-_VRAM_MIN_AGE = 0.3          # 相同参数的请求在这个窗口内直接复用上次结果
-_VRAM_REUSE_MAX = 2.0        # 来不及加锁时，最多复用这么久之前的结果
-_vram_cache = {"lock": threading.Lock(), "key": None, "time": 0.0, "payload": None}
+#    整个 HTTP/WebSocket 服务会一起失去响应，表现就是「ComfyUI 假死 / 日志卡住」。
+#  · 更不能每个 HTTP 请求各起一个采集线程：多标签页 + 高刷新率会把 asyncio 默认
+#    线程池占满，ComfyUI 其它 to_thread 任务排不上队，事件循环随之窒息。
+#  · 因此改为「后台单线程按固定频率采集 + 请求只读最新快照」：HTTP 请求永远立刻
+#    返回，采集负载与客户端数量、刷新率无关；没有客户端轮询时线程自动休眠。
+_SNAPSHOT_MIN_AGE = 0.25      # 两次采集的最小间隔（秒），对应面板最快速率 0.25s
+_SNAPSHOT_IDLE_AFTER = 30.0   # 超过这么久没有请求就停止采集，让线程休眠
+_SNAPSHOT_FLAGS = ("disk", "pagefile", "faults", "list_disks")
+
+_snapshot_lock = threading.Lock()
+# 采集串行化：LHM/ROCm/NVML 的全局状态不是线程安全的，后台线程与
+# 「启动后首次请求」不能同时读硬件。
+_snapshot_build_lock = threading.Lock()
+_snapshot = {"payload": None, "body": None, "time": 0.0}
+_snapshot_req = {"lock": threading.Lock(), "flags": {}, "last_request": 0.0}
+_snapshot_wake = threading.Event()
+_snapshot_worker = {"lock": threading.Lock(), "thread": None}
 
 
-def _build_vram_payload_cached(key, query):
-    cache = _vram_cache
-    now = time.monotonic()
-    if cache["payload"] is not None and cache["key"] == key and now - cache["time"] < _VRAM_MIN_AGE:
-        return cache["payload"]
-    if not cache["lock"].acquire(timeout=1.5):
-        if cache["payload"] is not None and now - cache["time"] < _VRAM_REUSE_MAX:
-            return cache["payload"]
-        return _build_vram_payload(query)
-    try:
+def _current_snapshot_query():
+    with _snapshot_req["lock"]:
+        return {k: "1" for k, v in _snapshot_req["flags"].items() if v}
+
+
+def _snapshot_worker_loop():
+    last_build = 0.0
+    while True:
+        _snapshot_wake.wait(timeout=_SNAPSHOT_IDLE_AFTER)
+        _snapshot_wake.clear()
         now = time.monotonic()
-        if cache["payload"] is not None and cache["key"] == key and now - cache["time"] < _VRAM_MIN_AGE:
-            return cache["payload"]
-        payload = _build_vram_payload(query)
-        cache["key"] = key
-        cache["time"] = time.monotonic()
-        cache["payload"] = payload
-        return payload
-    finally:
-        cache["lock"].release()
+        with _snapshot_req["lock"]:
+            idle_for = now - _snapshot_req["last_request"]
+        if idle_for > _SNAPSHOT_IDLE_AFTER:
+            continue  # 没有客户端在轮询，完全不碰硬件
+        delay = _SNAPSHOT_MIN_AGE - (now - last_build)
+        if delay > 0:
+            time.sleep(delay)  # 限制采集频率，客户端刷得再快也不会压垮驱动
+        try:
+            with _snapshot_build_lock:
+                payload = _build_vram_payload(_current_snapshot_query())
+            body = json.dumps(payload)
+        except Exception as e:
+            log.warning("aimdo-viz: snapshot build failed: %s", e)
+            continue
+        last_build = time.monotonic()
+        with _snapshot_lock:
+            _snapshot["payload"] = payload
+            _snapshot["body"] = body
+            _snapshot["time"] = last_build
+
+
+def _start_snapshot_worker():
+    with _snapshot_worker["lock"]:
+        t = _snapshot_worker["thread"]
+        if t is not None and t.is_alive():
+            return
+        t = threading.Thread(target=_snapshot_worker_loop, name="xb-hw-monitor", daemon=True)
+        _snapshot_worker["thread"] = t
+        t.start()
 
 
 @routes.get("/aimdo/vram")
 async def aimdo_vram_status(request):
-    # 查询串先快照，采集放到工作线程，事件循环全程不被阻塞
     query = {k: v for k, v in request.query.items()}
-    key = tuple(sorted(query.items()))
-    payload = await asyncio.to_thread(_build_vram_payload_cached, key, query)
-    return web.json_response(payload)
+    with _snapshot_req["lock"]:
+        _snapshot_req["flags"] = {k: (query.get(k) == "1") for k in _SNAPSHOT_FLAGS}
+        _snapshot_req["last_request"] = time.monotonic()
+    _start_snapshot_worker()
+
+    with _snapshot_lock:
+        payload = _snapshot["payload"]
+        body = _snapshot["body"]
+
+    if payload is None:
+        # 启动后第一次请求：同步采一次，保证面板立刻有数据；之后全部走后台线程。
+        try:
+            def _initial_build():
+                with _snapshot_build_lock:
+                    return _build_vram_payload(query)
+            payload = await asyncio.to_thread(_initial_build)
+            body = json.dumps(payload)
+        except Exception as e:
+            log.warning("aimdo-viz: initial snapshot failed: %s", e)
+            payload = {"enabled": False}
+            body = json.dumps(payload)
+        with _snapshot_lock:
+            _snapshot["payload"] = payload
+            _snapshot["body"] = body
+            _snapshot["time"] = time.monotonic()
+
+    _snapshot_wake.set()  # 通知后台线程：参数/客户端有变化，尽快刷新一次
+    if body is None:
+        body = json.dumps(payload)
+    return web.Response(body=body, content_type="application/json")
 
 
 def _build_vram_payload(query):
