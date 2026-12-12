@@ -5920,5 +5920,140 @@
         "name": "已保存文件"
       }
     }
-  }
+  },
+  
+    "XB_AceCaption": {
+      "display_name": "XB-BOX - 🎵 ACE 风格描述",
+      "description": "维度下拉拼出官方式英文 caption，只输出 caption。选项只保留官方文档/官方 200 条语料里出现过的英文措辞，方括号里是中文含义（如 [女声] female vocal）。",
+      "inputs": {
+        "配方": {
+          "name": "配方"
+        },
+        "曲风": {
+          "name": "曲风"
+        },
+        "细分风格": {
+          "name": "细分风格"
+        },
+        "融合曲风": {
+          "name": "融合曲风"
+        },
+        "人声编制": {
+          "name": "人声"
+        },
+        "主奏乐器": {
+          "name": "主奏乐器"
+        },
+        "辅助乐器": {
+          "name": "辅助乐器"
+        },
+        "情绪氛围": {
+          "name": "情绪"
+        },
+        "制作质感": {
+          "name": "制作质感"
+        },
+        "BPM数值": {
+          "name": "BPM 数值",
+          "tooltip": "0 = 不写速度。填 1–300 会在 caption 里写「96 BPM」，这只是给模型的建议；要钉死速度请用「ACE 计划」节点。"
+        },
+        "自定义补充": {
+          "name": "自定义补充"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        }
+      }
+    },
+    "XB_AceLyrics": {
+      "display_name": "XB-BOX - 🎵 ACE 歌词",
+      "description": "歌词 + [段落 - 编曲注记]；面板可插入段落标签（显示中文、插入英文标签），只输出 lyrics。",
+      "inputs": {
+        "lyrics_text": {
+          "name": "歌词"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "lyrics"
+        }
+      }
+    },
+    "XB_AcePlan": {
+      "display_name": "XB-BOX - 🎵 ACE 计划",
+      "description": "用下拉写官方 plan（BPM / 调性 / 调式 / 拍号 / 语言），接到官方节点 use supplied plan 的 plan 输入。节点内显示摘要与提醒。",
+      "inputs": {
+        "模式": {
+          "name": "模式"
+        },
+        "BPM数值": {
+          "name": "BPM"
+        },
+        "调性": {
+          "name": "调性"
+        },
+        "调式": {
+          "name": "调式"
+        },
+        "拍号": {
+          "name": "拍号"
+        },
+        "语言": {
+          "name": "语言"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "plan"
+        }
+      }
+    },
+    "XB_AceCheck": {
+      "display_name": "XB-BOX - 🎵 ACE 预检",
+      "description": "caption + 歌词进，原样透传出；节点内显示两段体检结果（歌词 / 设定），全部不阻断生成。",
+      "inputs": {
+        "caption": {
+          "name": "caption"
+        },
+        "lyrics": {
+          "name": "歌词"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        },
+        "1": {
+          "name": "lyrics"
+        }
+      }
+    },
+    "XB_AceExample": {
+      "display_name": "XB-BOX - 🎵 ACE 官方范例",
+      "description": "官方 200 条范例离线库：语言｜家族 · 风格，一键回填 caption 与歌词。",
+      "inputs": {
+        "范例": {
+          "name": "范例"
+        },
+        "随机": {
+          "name": "随机"
+        },
+        "seed": {
+          "name": "种子"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        },
+        "1": {
+          "name": "lyrics"
+        },
+        "2": {
+          "name": "信息"
+        }
+      }
+    }
 }

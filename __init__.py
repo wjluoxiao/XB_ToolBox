@@ -43,6 +43,22 @@ async def yue2_recipes(request):
     return web.json_response({"recipes": RECIPES, "genres": GENRES})
 
 
+@PromptServer.instance.routes.get("/xb_toolbox/ace_music")
+async def ace_music_data(request):
+    """ACE 提示词数据：前端「ACE 风格描述 / 歌词」联动用，与 libs/ace_music_tags.py 同一数据源"""
+    from .libs.ace_music_tags import FAMILIES, RECIPES, SECTION_TAGS, STYLES_BY_FAMILY, style_display
+    return web.json_response({
+        "recipes": RECIPES,
+        "families": FAMILIES,
+        "styles_by_family": {
+            family: [style_display(style) for style in styles]
+            for family, styles in STYLES_BY_FAMILY.items()
+        },
+        "section_tags": list(SECTION_TAGS),
+    })
+
+
+
 @PromptServer.instance.routes.post("/xb_toolbox/model_list")
 async def get_model_list(request):
     """根据关键字返回过滤后的模型/CLIP/VAE/LoRA列表"""
@@ -187,6 +203,18 @@ try:
     except Exception as e:
         print_warning(f"[XB-BOX] YuE2 音乐节点 未加载：{e}")
         _YUE2_AVAILABLE = False
+
+    # ── 🎵 ACE Music Flash 节点（风格描述 / 歌词 / 计划 / 范例 / 预检）──
+    try:
+        from .nodes.audio.nodes_ace_caption import XB_AceCaption
+        from .nodes.audio.nodes_ace_lyrics import XB_AceLyrics
+        from .nodes.audio.nodes_ace_plan import XB_AcePlan
+        from .nodes.audio.nodes_ace_check import XB_AceCheck
+        from .nodes.audio.nodes_ace_examples import XB_AceExample
+        _ACE_AVAILABLE = True
+    except Exception as e:
+        print_warning(f"[XB-BOX] ACE Music Flash 节点 未加载：{e}")
+        _ACE_AVAILABLE = False
 
     # ── CosyVoice3 音频节点 ──
     from .nodes.cosyvoice3.nodes.model_loader import XB_CosyVoice3_ModelLoader
@@ -484,6 +512,16 @@ try:
             "XB_YuE2Transcription": XB_YuE2Transcription,
         })
 
+    # ── 🎵 ACE Music Flash 节点 ──
+    if _ACE_AVAILABLE:
+        NODE_CLASS_MAPPINGS.update({
+            "XB_AceCaption": XB_AceCaption,
+            "XB_AceLyrics": XB_AceLyrics,
+            "XB_AcePlan": XB_AcePlan,
+            "XB_AceCheck": XB_AceCheck,
+            "XB_AceExample": XB_AceExample,
+        })
+
     NODE_DISPLAY_NAME_MAPPINGS = { 
         "XB_VRAM_Calculator": "XB-BOX - VRAM Calculator",
         "XB_ChunkVisualization": "XB-BOX - Chunk Visualization",
@@ -680,6 +718,16 @@ try:
             "XB_YuE2ScoreWorkbench": "XB-BOX - 🎵 YuE2 乐谱工作台",
             "XB_YuE2CoverPrep": "XB-BOX - 🎵 YuE2 翻唱准备",
             "XB_YuE2Transcription": "XB-BOX - 🎵 YuE2 转谱导入",
+        })
+
+    # ── 🎵 ACE Music Flash 节点 显示名 ──
+    if _ACE_AVAILABLE:
+        NODE_DISPLAY_NAME_MAPPINGS.update({
+            "XB_AceCaption": "XB-BOX - 🎵 ACE 风格描述",
+            "XB_AceLyrics": "XB-BOX - 🎵 ACE 歌词",
+            "XB_AcePlan": "XB-BOX - 🎵 ACE 计划",
+            "XB_AceCheck": "XB-BOX - 🎵 ACE 预检",
+            "XB_AceExample": "XB-BOX - 🎵 ACE 官方范例",
         })
 
     print_success("\n" + XB_LOGO)

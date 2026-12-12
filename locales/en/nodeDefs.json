@@ -1090,5 +1090,140 @@
         "name": "Saved Files"
       }
     }
-  }
+  },
+  
+    "XB_AceCaption": {
+      "display_name": "XB-BOX - 🎵 ACE Caption",
+      "description": "Build an English caption from dimension dropdowns and output caption only. Options keep only wording that appears verbatim in the official docs or the 200 official examples; the bracket holds the Chinese meaning (e.g. [女声] female vocal).",
+      "inputs": {
+        "配方": {
+          "name": "Recipe"
+        },
+        "曲风": {
+          "name": "Genre"
+        },
+        "细分风格": {
+          "name": "Style"
+        },
+        "融合曲风": {
+          "name": "Genre Fusion"
+        },
+        "人声编制": {
+          "name": "Vocal"
+        },
+        "主奏乐器": {
+          "name": "Lead Instrument"
+        },
+        "辅助乐器": {
+          "name": "Supporting Instrument"
+        },
+        "情绪氛围": {
+          "name": "Mood"
+        },
+        "制作质感": {
+          "name": "Production"
+        },
+        "BPM数值": {
+          "name": "BPM",
+          "tooltip": "0 = omit tempo. A value 1-300 writes \"96 BPM\" into the caption as a hint; use the ACE Plan node to pin BPM."
+        },
+        "自定义补充": {
+          "name": "Extra Description"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        }
+      }
+    },
+    "XB_AceLyrics": {
+      "display_name": "XB-BOX - 🎵 ACE Lyrics",
+      "description": "Lyrics with [section - arrangement note] tags; the panel inserts section tags (Chinese label, English tag); outputs lyrics only.",
+      "inputs": {
+        "lyrics_text": {
+          "name": "Lyrics"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "lyrics"
+        }
+      }
+    },
+    "XB_AcePlan": {
+      "display_name": "XB-BOX - 🎵 ACE Plan",
+      "description": "Write the official plan via dropdowns (BPM / key / mode / metre / language) and wire it into the official node's use supplied plan input. The summary shows inside the node.",
+      "inputs": {
+        "模式": {
+          "name": "Mode"
+        },
+        "BPM数值": {
+          "name": "BPM"
+        },
+        "调性": {
+          "name": "Key"
+        },
+        "调式": {
+          "name": "Mode (major/minor)"
+        },
+        "拍号": {
+          "name": "Time Signature"
+        },
+        "语言": {
+          "name": "Language"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "plan"
+        }
+      }
+    },
+    "XB_AceCheck": {
+      "display_name": "XB-BOX - 🎵 ACE Preflight",
+      "description": "Pass caption and lyrics through unchanged and show a two-part report (lyrics / settings) inside the node. Never blocks execution.",
+      "inputs": {
+        "caption": {
+          "name": "Caption"
+        },
+        "lyrics": {
+          "name": "Lyrics"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        },
+        "1": {
+          "name": "lyrics"
+        }
+      }
+    },
+    "XB_AceExample": {
+      "display_name": "XB-BOX - 🎵 ACE Examples",
+      "description": "The official 200 examples offline: language | family · style, filling caption and lyrics in one pick.",
+      "inputs": {
+        "范例": {
+          "name": "Example"
+        },
+        "随机": {
+          "name": "Random"
+        },
+        "seed": {
+          "name": "Seed"
+        }
+      },
+      "outputs": {
+        "0": {
+          "name": "caption"
+        },
+        "1": {
+          "name": "lyrics"
+        },
+        "2": {
+          "name": "info"
+        }
+      }
+    }
 }

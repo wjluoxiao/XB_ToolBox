@@ -38,6 +38,7 @@ The primary goal of **XB_ToolBox** is to help AI beginners new to ComfyUI quickl
 | 🖼️ Model-specific encoders | 3 | FLUX multi-image, Qwen image-edit (+ Plus) |
 | 🎨 Super routers | 2 | Bernini prompt router, K2 style router |
 | 🎵 YuE2 music | 5 | Style prompt, lyrics, score workbench, cover prep, transcription intake |
+| 🎵 ACE Music Flash | 5 | Caption, lyrics, plan (BPM/key/metre), 200 examples, preflight |
 | ✂️ Segmentation | 2 | ONNX human segmentation with a GPU (DirectML) path on AMD |
 | 💬 Comic | 3 | Dialogue parser, exact-coordinate text renderer, auto bubble renderer |
 | 🧰 Utilities & wiring | 11 | Batch loaders, image scale, list dispatcher, string merge, reference-any, status switch, label, MSR, name broadcasters |
@@ -161,6 +162,22 @@ Requires a ComfyUI build that ships the native `YuE2GenerateABC` / `YuE2Generate
 Handy official behaviours the nodes surface for you: `off` mode is automatic when the ABC input is empty, a truncated score fails structure validation, `mode=melody` rejects any chord symbol, and the planner and renderer can receive **different** lyrics (section-tags-only for planning, real words for singing).
 
 **Instrumental needs three things, not just a style setting.** The official instrumental entry point (a) prefixes `Instrumental, ` and (b) forces four suppression conditions — `no vocals, no singing, no choir, no spoken words`. The style node now does exactly that when you pick 纯音乐. But style alone cannot remove singing: the score's `Vocal` voice must have **no sounding notes** (Score Workbench → "Vocal to Ins"), and the lyrics must be empty or section tags only (Lyrics node → "纯音乐骨架"). The official docs still say a file check cannot prove the absence of vocal leakage — confirm by listening.
+
+---
+
+#### 15. 🎵 ACE Music Flash
+
+ACE Music Flash is a four-stage pipeline: the language model writes a **plan** (BPM, key, metre, language), optionally a **score** in ABC notation, then the music tokens; a DiT renders those tokens to 48 kHz stereo. Generation stays in the official `ACE Music Flash Generate ABC` / `Generate Music` nodes — the five nodes here only write the two texts and pre-flight them. Full manual: [docs/XB_ACE_Music_Flash_手册.md](docs/XB_ACE_Music_Flash_手册.md).
+
+- **🎵 ACE Caption**: 28 genre families + the 88 official styles + **20 recipes** (Pop Rock, Gospel, Synthpop, Punk Rock, Hard Rock, Disco, Synthwave, R&B, Cinematic…) → one English caption, output only `caption`.
+- **🎵 ACE Lyrics**: section-tag and arrangement-note picker; output only `lyrics`.
+- **🎵 ACE Plan**: six dropdowns (BPM / key / mode / metre / language / auto-or-manual) → the official YAML plan. Wire it into the `plan` input that appears on both official nodes when `Plan mode = use supplied plan`. The summary and any format warning show inside the node.
+- **🎵 ACE Examples**: the official 200 prompts (30 languages, 40 instrumentals) offline, labelled `id｜language｜family · style`, filling caption and lyrics in one pick.
+- **🎵 ACE Preflight**: passes `caption` and `lyrics` through unchanged and shows a two-part report inside the node (`歌词 ⚠️ 有待改进：…` / `设定 ✅ 通过验证`). Checks never block generation; the one that really matters is the 4096-character caption+lyrics truncation.
+
+**Option format.** Caption options keep only wording that appears verbatim in the official docs or the 200 official examples, shown as `[中文] english`: the bracket holds the Chinese meaning and the rest is what actually lands in the caption (e.g. `[女声] female vocal`). Genre, style and genre-fusion options are translated the same way while keeping the official English value (`[另类摇滚] Alternative Rock`). The community wording we used to offer (duet, child, rap, breathy, husky, ethereal, smooth, raspy, mysterious, pedal steel, erhu, dizi, sitar…) and the whole energy-arc dropdown were removed. Matching stays auditable via `tools/_gen_ace_sources.py`; the provenance still does not guarantee the model obeys. Section-tag buttons in the lyrics panel show a Chinese meaning plus the English tag (`[合唱]Chorus` inserts `[Chorus]`).
+
+Notes: the official evaluated DiT recipe is **cfg 1.0 / 15 steps (`ab3`)**; the 50-step `euler` + cfg 5 graph is a different, more expensive point. A plan's caption, if present, overrides the node caption, and a plan's `duration` line is always overwritten by the node's duration.
 
 ---
 
