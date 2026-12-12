@@ -141,6 +141,16 @@ let graphHeight = 80;
 let currentTheme = "default";
 let fontSize = 13;  // 面板基础字号 (px)
 let lang = "zh";    // 界面语言: "zh" | "en"
+// 轻量渲染：关闭条形缓动与页表网格重绘，主线程几乎不干活。
+// 云机 / 远程桌面 / 软件渲染浏览器上，重绘负担会拖死整个 ComfyUI 前端。
+let liteMode = false;
+let lastGraphDraw = 0;
+
+function applyLiteMode(on) {
+    liteMode = !!on;
+    window.__xbBarAnimOff = liteMode;
+    saveState({ liteMode });
+}
 
 // ── 中英文翻译映射表 ──
 const L = {
@@ -154,6 +164,7 @@ const L = {
         ram: "内存", vram: "显存", pagefile: "页面文件", faults: "硬缺页",
         disk: "磁盘", diskSpace: "磁盘空间",
         noGpu: "不可用 (GPU未检测到)", fetchError: "数据获取失败",
+        warming: "初始化中…（云机/虚拟机首次读取硬件可能较慢）",
         peak: "峰值", cache: "缓存", running: "运行中", idle: "空闲",
         noModels: "暂无已加载模型", clickCollapse: "点击折叠/展开",
         unloadModel: "卸载此模型", pinned: "固定", loaded: "已加载",
@@ -200,6 +211,7 @@ const L = {
         ram: "RAM", vram: "VRAM", pagefile: "Pagefile", faults: "Faults",
         disk: "Disk", diskSpace: "Disk space",
         noGpu: "Not available (GPU not detected)", fetchError: "Error fetching data",
+        warming: "Initializing… (first hardware read can be slow on VM/cloud)",
         peak: "peak", cache: "cache", running: "running", idle: "idle",
         noModels: "No models loaded", clickCollapse: "Click to collapse/expand",
         unloadModel: "Unload this model", pinned: "pinned", loaded: "loaded",
@@ -566,6 +578,10 @@ function createPanel() {
     }
     if (typeof saved.lang === "string" && (saved.lang === "zh" || saved.lang === "en")) {
         lang = saved.lang;
+    }
+    if (saved.liteMode === true) {
+        liteMode = true;
+        window.__xbBarAnimOff = true;
     }
     // always run — primes C from computed CSS so the canvas matches the stylesheet
     applyPalette(currentTheme);
@@ -2710,6 +2726,11 @@ function renderModelRow(r, m, data) {
 }
 
 function renderData(body, data) {
+    if (data.warming) {
+        // 后端采集线程还在第一次读硬件（云机可能很慢）。保留已有画面，别清空重建。
+        if (!refs) body.innerHTML = `<div style="color:var(--aimdo-textDim);">${_t("warming")}</div>`;
+        return;
+    }
     if (!data.enabled) {
         body.innerHTML = `<div style="color:var(--aimdo-textDim);">${_t("noGpu")}</div>`;
         refs = null;
@@ -3122,7 +3143,10 @@ function renderData(body, data) {
     const dpr = window.devicePixelRatio || 1;
     const totalScale = panelScaleNow * dpr;
     const gRect = r.graphCanvas.getBoundingClientRect();
-    if (gRect.width > 0 && gRect.height > 0) {
+    // 轻量渲染下图表最多 2 秒重绘一次：曲线肉眼几乎看不出差别，省下的主线程时间
+    // 留给 ComfyUI 自己的界面刷新（节点状态、预览图都靠它）。
+    const graphDue = !liteMode || Date.now() - lastGraphDraw > 2000;
+    if (gRect.width > 0 && gRect.height > 0 && graphDue) {
         const backingW = Math.max(1, Math.round(gRect.width * dpr));
         const backingH = Math.max(1, Math.round(gRect.height * dpr));
         if (r.graphCanvas.width !== backingW) r.graphCanvas.width = backingW;
@@ -3130,6 +3154,7 @@ function renderData(body, data) {
         r.graphCtx.setTransform(totalScale, 0, 0, totalScale, 0, 0);
         drawGraph(r.graphCtx, gRect.width / panelScaleNow, gRect.height / panelScaleNow);
         updateGraphTimes();
+        lastGraphDraw = Date.now();
     }
 
     // models section — incremental DOM updates: keep rows across polls, only mutate text/widths
@@ -3190,6 +3215,12 @@ function renderData(body, data) {
             const vb = vbars[vi];
             if (!vb) continue;
             const ref = row.vbarRefs[vi];
+            // 面板折叠 / 停靠收起时 pgrid 宽度为 0：此时绘制纯属浪费，
+            // 而且回退宽度会让 canvas 撑到几千像素高再每秒重绘一次，
+            // 云机 / 低配浏览器会因此整页卡住。直接跳过。
+            const pgVisualW = ref.pgrid.getBoundingClientRect().width;
+            if (!pgVisualW) continue;
+            if (liteMode) continue;
             const vkey = `${m.index}_${ref.vi}`;
             const st = diffResidency(vkey, vb.residency);
             let residentCount = 0, pinnedCount = 0;
@@ -3215,9 +3246,6 @@ function renderData(body, data) {
                 r.pageCtxs[vkey] = canvas.getContext("2d");
             }
             if (canvas.parentElement !== ref.pgrid) ref.pgrid.appendChild(canvas);
-            const pgVisualW = ref.pgrid.getBoundingClientRect().width
-                || r.modelsDiv.getBoundingClientRect().width
-                || 300 * panelScaleNow;
             const pgCssW = pgVisualW / panelScaleNow;
             drawPageGrid(r.pageCtxs[vkey], pgCssW, vb.residency, st ? st.changeAge : new Uint8Array(vb.residency.length), panelScaleNow, colorModelBars ? MODEL_TYPE_COLOR[m.type] : undefined);
         }
@@ -3293,6 +3321,9 @@ function registerPanelSettings() {
         theme: SETTING_KEY_MAP.theme,
         lang: SETTING_KEY_MAP.lang,
         dock: "xb_toolbox.memory_viz.dock",
+        lhm: "xb_toolbox.memory_viz.lhm",
+        safe: "xb_toolbox.memory_viz.safe_mode",
+        lite: "xb_toolbox.memory_viz.lite",
         graph: SETTING_KEY_MAP.graphHeight,
         cpu: SETTING_KEY_MAP.showCpuInMini,
         ram: SETTING_KEY_MAP.showRamInMini,
@@ -3332,6 +3363,30 @@ function registerPanelSettings() {
         if (panelHooks.applyDock) panelHooks.applyDock(mode);
         else if (mode === "float") saveState({ docked: false });
     };
+    // 去重：ComfyUI 启动时会把每个设置项回填一遍（onChange 带着默认值触发），
+    // 这里只在与上次下发值不同时才请求后端，避免每次刷新都打两条日志。
+    let lhmSent = null;
+    let safeSent = null;
+    const applyLhm = (enabled) => {
+        saveState({ lhmEnabled: enabled });
+        if (lhmSent === enabled) return;
+        lhmSent = enabled;
+        api.fetchApi("/aimdo/lhm", {
+            method: "POST",
+            body: JSON.stringify({ enabled }),
+            headers: { "Content-Type": "application/json" },
+        }).catch(() => {});
+    };
+    const applySafe = (enabled) => {
+        saveState({ safeMode: enabled });
+        if (safeSent === enabled) return;
+        safeSent = enabled;
+        api.fetchApi("/aimdo/mode", {
+            method: "POST",
+            body: JSON.stringify({ safe: enabled }),
+            headers: { "Content-Type": "application/json" },
+        }).catch(() => {});
+    };
     const applyGraph = (value) => {
         const h = parseInt(value, 10);
         if (!Number.isFinite(h)) return;
@@ -3346,7 +3401,9 @@ function registerPanelSettings() {
         attrs: { min: 0.25, max: 5, step: 0.25 },
         defaultValue: 1,
         tooltip: "硬件数据刷新间隔。ComfyUI 卡顿或日志拥堵时调大（2–5 秒更省资源）；需要更跟手可用 0.25–0.5 秒。",
-        category: [...CAT, "性能"],
+        // 每项的 category 路径必须唯一：新版设置面板用 path 建树，末级节点只能存
+        // 一个 setting，路径重复的会被后来的覆盖（旧版没这问题）。
+        category: [...CAT, "性能", "刷新间隔"],
         onChange: applyRate,
     });
 
@@ -3362,7 +3419,7 @@ function registerPanelSettings() {
     for (const [id, name, key, setter, def] of toggles) {
         app.ui.settings.addSetting({
             id, name, type: "boolean", defaultValue: def,
-            category: [...CAT, "迷你视图"],
+            category: [...CAT, "迷你视图", name],
             onChange: (v) => applyToggle(key, setter, v),
         });
     }
@@ -3370,25 +3427,49 @@ function registerPanelSettings() {
     app.ui.settings.addSetting({
         id: ID.theme, name: "主题", type: "combo",
         options: THEME_NAMES.slice(), defaultValue: "default",
-        category: [...CAT, "外观"],
+        category: [...CAT, "外观", "主题"],
         onChange: applyTheme,
     });
     app.ui.settings.addSetting({
         id: ID.lang, name: "语言", type: "combo",
         options: ["中文", "English"], defaultValue: "中文",
-        category: [...CAT, "外观"],
+        category: [...CAT, "外观", "语言"],
         onChange: applyLang,
     });
     app.ui.settings.addSetting({
         id: ID.dock, name: "面板位置", type: "combo",
         options: ["顶栏左侧", "顶栏右侧", "浮动"], defaultValue: "顶栏左侧",
-        category: [...CAT, "外观"],
+        category: [...CAT, "外观", "面板位置"],
         onChange: applyDock,
+    });
+    app.ui.settings.addSetting({
+        id: ID.lite, name: "轻量渲染（云机 / 低配浏览器推荐）", type: "boolean",
+        defaultValue: false,
+        tooltip: "关闭条形动画和页表网格重绘、图表降频到 2 秒一次。"
+            + "如果云机上出现日志面板不刷新、节点不重绘、预览图不加载，请开启。",
+        category: [...CAT, "性能", "轻量渲染"],
+        onChange: (v) => applyLiteMode(v),
+    });
+    app.ui.settings.addSetting({
+        id: ID.safe, name: "精简模式（云机 / 远程推荐）", type: "boolean",
+        defaultValue: false,
+        tooltip: "只读驱动与系统级数据（显存/GPU/内存/CPU），跳过 ComfyUI 模型列表和 torch 显存统计。"
+            + "云机、容器、远程桌面下如果出现界面卡顿请开启。",
+        category: [...CAT, "性能", "精简模式"],
+        onChange: applySafe,
+    });
+    app.ui.settings.addSetting({
+        id: ID.lhm, name: "启用 LHM 读取 AMD 传感器 (DLL)", type: "boolean",
+        defaultValue: true,
+        tooltip: "通过 LibreHardwareMonitorLib.dll(.NET) 读取 AMD 显卡利用率/温度/功耗。"
+            + "云机/虚拟机若出现界面卡顿，请关闭此项（或设环境变量 XB_HW_LHM=0）。",
+        category: [...CAT, "性能", "LHM"],
+        onChange: applyLhm,
     });
     app.ui.settings.addSetting({
         id: ID.graph, name: "历史图表高度", type: "slider",
         attrs: { min: 20, max: 600, step: 5 }, defaultValue: 80,
-        category: [...CAT, "外观"],
+        category: [...CAT, "外观", "图表高度"],
         onChange: applyGraph,
     });
 
@@ -3414,6 +3495,18 @@ function registerPanelSettings() {
     }
     if (saved.docked === false) _setSetting(ID.dock, "浮动");
     else if (saved.dockSide === "right") _setSetting(ID.dock, "顶栏右侧");
+    // 只在用户明确关过 LHM 时才下发；默认交给后端 auto（首次采集时按需尝试）
+    if (saved.lhmEnabled === false) {
+        _setSetting(ID.lhm, false);
+        applyLhm(false);
+    }
+    if (saved.safeMode === true) {
+        _setSetting(ID.safe, true);
+        applySafe(true);
+    }
+    if (saved.liteMode === true) {
+        _setSetting(ID.lite, true);
+    }
     for (const [id, , key, setter, def] of toggles) {
         if (typeof saved[key] === "boolean") {
             setter(saved[key]);
@@ -3444,7 +3537,8 @@ app.registerExtension({
                 name: "XB 📊 硬件监控面板 (Memory Visualization)",
                 type: "boolean",
                 defaultValue: true,
-                category: ["XB_ToolBox", "硬件监控"],
+                // 末级路径必须唯一，否则会被同路径的其它设置覆盖（见 registerPanelSettings 注释）
+                category: ["XB_ToolBox", "硬件监控", "面板", "总开关"],
                 onChange: (value) => {
                     panelEnabled = value;
                     const panel = document.getElementById("aimdo-viz-panel");
@@ -3515,7 +3609,22 @@ app.registerExtension({
 
         let pollTimer = null;
         let pollErrors = 0;
+        let lastPollAt = 0;
+        let driftHits = 0;
         async function poll() {
+            // 自检：定时器被拖迟到 2.5 倍以上，说明主线程已被前端重绘占满
+            // （云机/软件渲染浏览器常见）。连续 3 次就自动切轻量渲染。
+            const nowMs = performance.now();
+            if (lastPollAt) {
+                if (nowMs - lastPollAt > pollInterval * 2.5 + 800) driftHits += 1;
+                else driftHits = 0;
+                if (driftHits >= 3 && !liteMode) {
+                    applyLiteMode(true);
+                    driftHits = 0;
+                    console.warn("[XB 硬件监控] 前端渲染拖慢了页面，已自动切换到轻量渲染");
+                }
+            }
+            lastPollAt = nowMs;
             // Skip fetch when the tab is hidden or the panel is detached
             if (document.hidden || !body.isConnected || !panelEnabled) {
                 pollTimer = setTimeout(poll, pollInterval);

@@ -21,6 +21,41 @@ import comfy.model_base
 
 log = logging.getLogger(__name__)
 
+# ── 节流日志 ────────────────────────────────────────────────────────────
+# 采集线程跑在后台，但写日志会落到 ComfyUI 的 stdout。如果控制台/日志管道
+# 的读取端卡住（云控制台、被暂停的终端、断开的 SSH 管道），write() 会一直
+# 阻塞并持有 sys.stdout 锁，把 ComfyUI 主线程的日志一起堵死 —— 表现就是
+# 「控制台日志不滚动，但界面数字还在跳」。所以周期性的提示必须节流，
+# 并且留一份在内存里，随时可以通过 /aimdo/diag 查看。
+_LOG_HISTORY = []
+_LOG_LAST = {}
+
+# 兼容旧环境变量：XB_HW_QUIET=1 时不往 stdout 写任何周期性日志
+_QUIET = os.environ.get("XB_HW_QUIET", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _throttled_log(level, key, msg, *args, every=60.0, emit=False):
+    """记录周期性诊断信息。默认只进内存环形缓冲（/aimdo/diag 可见），
+    不写 stdout —— 这样即使控制台/日志管道卡死，我们的采集线程也不会被
+    一次 write() 拖住，更不会连累 ComfyUI 主线程的日志输出。"""
+    now = time.monotonic()
+    last = _LOG_LAST.get(key, 0.0)
+    if now - last < every:
+        return
+    _LOG_LAST[key] = now
+    try:
+        text = msg % args if args else msg
+    except Exception:
+        text = str(msg)
+    _LOG_HISTORY.append((time.strftime("%H:%M:%S"), text))
+    del _LOG_HISTORY[:-30]
+    if emit and not _QUIET:
+        try:
+            getattr(log, level)(text)
+        except Exception:
+            pass
+
+
 try:
     import comfy_aimdo.control
 except ImportError:
@@ -30,7 +65,61 @@ except ImportError:
 # 优先使用 LibreHardwareMonitor（跨厂商硬件监控库），
 # 其次尝试 rocm-smi CLI。
 # LHM 需要 pythonnet + LibreHardwareMonitorLib.dll (net8.0)
-_lhm_state = {"checked": False, "available": False, "computer": None}
+#
+# ⚠️ 云机 / 虚拟机上的坑：LHM 会 Open() 一个内核驱动并走 ADL/D3D 读传感器，
+# 在没有管理员权限、显卡被虚拟化（vGPU / 直通不完整）或驱动不支持时，
+# 这些调用可能一卡就是几十秒甚至不返回。它跑在 Python 进程里，一旦
+# pythonnet/.NET 调用不释放 GIL，整个解释器（含 asyncio 事件循环）都会僵住，
+# 表现就是「ComfyUI 日志和页面一起卡死」——这也是 Crystools（只用 pynvml +
+# rocm-smi CLI，不往进程里塞 CLR）在云机上没事的原因。
+#
+# 因此 LHM 是「可关、可自动熔断」的可选项：
+#   · 环境变量 XB_HW_LHM=0 可在启动时彻底禁用（云机推荐）
+#   · 运行期可通过 POST /aimdo/lhm 或设置面板关闭
+#   · 单次 LHM 调用超过预算时自动停用，避免持续拖慢采集
+_LHM_ENV = os.environ.get("XB_HW_LHM", "auto").strip().lower()
+_LHM_SLOW_BUDGET = 1.5   # 单次 LHM 调用超过这个秒数就熔断停用
+_lhm_state = {"checked": False, "available": False, "computer": None,
+              "disabled_reason": None, "last_ms": 0.0}
+
+
+def _disable_lhm(reason, warn=True):
+    """停用 LHM：释放 .NET 对象并记住原因（可用 /aimdo/lhm 重新开启）。"""
+    if _lhm_state.get("available") or not _lhm_state.get("disabled_reason"):
+        _lhm_state["disabled_reason"] = reason
+        if warn:
+            log.warning("aimdo-viz: 已停用 LibreHardwareMonitor（%s）。"
+                        "云机/虚拟机常见，可用 XB_HW_LHM=0 永久关闭", reason)
+            print(f"[XB 硬件监控] [WARN] 已停用 LibreHardwareMonitor（{reason}）")
+    _lhm_state["available"] = False
+    computer = _lhm_state.get("computer")
+    _lhm_state["computer"] = None
+    if computer is not None:
+        try:
+            computer.Close()
+        except Exception:
+            pass
+
+
+def _set_lhm_enabled(enabled):
+    """运行期开关 LHM（设置面板调用）。返回是否真的发生了状态变化。
+
+    前端每次刷新都会把所有设置项回填一遍（ComfyUI 的 onChange 会带着默认值触发），
+    所以这里必须幂等：状态没变就什么都不做、也不打日志。
+    """
+    if enabled:
+        # 已经可用，或者还处在 auto（尚未尝试）状态 —— 都算"已开启"
+        if _lhm_state.get("available") or not _lhm_state.get("checked"):
+            return False
+        _lhm_state.update({"checked": False, "available": False,
+                           "disabled_reason": None, "last_ms": 0.0})
+        _snapshot_wake.set()
+        return True
+    if not _lhm_state.get("available") and _lhm_state.get("checked"):
+        return False  # 已经是关闭状态
+    _lhm_state["checked"] = True
+    _disable_lhm("用户手动关闭", warn=False)
+    return True
 _amd_state = {"checked": False, "available": False, "gpu_name": None,
               "rocm_smi_path": None,
               "util_cache": None, "temp_cache": None,
@@ -41,7 +130,13 @@ def _init_lhm():
     if _lhm_state["checked"]:
         return _lhm_state["available"]
     _lhm_state["checked"] = True
-    
+
+    # 环境变量 XB_HW_LHM=0/off 时彻底不碰 CLR（云机/虚拟机推荐）
+    if _LHM_ENV in ("0", "off", "false", "no", "disable", "disabled"):
+        _lhm_state["disabled_reason"] = "XB_HW_LHM=0"
+        log.info("aimdo-viz: XB_HW_LHM=0，跳过 LibreHardwareMonitor")
+        return False
+
     # LibreHardwareMonitorLib.dll 是 Windows 专有 DLL，Linux 直接跳过
     if platform.system() != "Windows":
         log.info("aimdo-viz: 非 Windows 系统，跳过 LHM")
@@ -96,12 +191,23 @@ def _init_lhm():
         _lhm_state["available"] = False
         return False
 
+def _lhm_budget_exceeded(started, what):
+    """单次 LHM 调用超预算就熔断——继续用只会让采集线程一直卡住。"""
+    elapsed = time.monotonic() - started
+    _lhm_state["last_ms"] = elapsed * 1000
+    if elapsed > _LHM_SLOW_BUDGET:
+        _disable_lhm(f"{what} 耗时 {elapsed:.1f}s")
+        return True
+    return False
+
+
 def _query_lhm():
     """通过 LibreHardwareMonitor 读取 AMD GPU 利用率/温度/功耗"""
     computer = _lhm_state.get("computer")
     if computer is None:
         return None, None, None
-    
+
+    started = time.monotonic()
     try:
         util = None
         temp = None
@@ -155,7 +261,8 @@ def _query_lhm():
         # power 是瓦特，转换为毫瓦以匹配 NVIDIA API
         if power is not None:
             power = power * 1000
-        
+
+        _lhm_budget_exceeded(started, "LHM 传感器读取")
         return util, temp, power
     except Exception as e:
         log.debug("aimdo-viz: LHM 查询失败: %s", e)
@@ -174,7 +281,8 @@ def _lhm_get_shared_memory():
     computer = _lhm_state.get("computer")
     if computer is None:
         return None, None
-    
+
+    started = time.monotonic()
     result = (None, None)
     try:
         for hw in computer.Hardware:
@@ -213,6 +321,7 @@ def _lhm_get_shared_memory():
     except Exception as e:
         log.debug("aimdo-viz: LHM 共享显存查询失败: %s", e)
 
+    _lhm_budget_exceeded(started, "LHM 共享显存读取")
     _amd_state["shared_cache"] = result
     _amd_state["shared_cache_time"] = time.time()
     return result
@@ -520,18 +629,76 @@ def _get_volume_label(mountpoint):
         log.debug("aimdo-viz: GetVolumeInformationW failed for %s: %s", mountpoint, e)
     return None
 
+# psutil.disk_usage 在「网络盘 / 休眠中的移动盘 / 未挂载的卷」上会一直等到
+# SMB 超时（几十秒）。云机上只要有这么一个盘，采集线程就被钉住，面板跟着全停。
+# 这里给出「超时 + 慢盘黑名单 + 5 秒结果缓存」，保证采集不会无限期阻塞。
+_disk_usage_slow = set()
+_disk_usage_cache = {}
+
+
+def _bounded(fn, timeout):
+    """在守护线程里跑 fn，超过 timeout 就放弃。
+
+    卡住的线程无法强杀（Python 没有取消机制），但它最多泄漏一个 daemon 线程，
+    调用方会立刻拿到 (False, None) 继续往下走——采集线程因此永远不会被钉死。
+    """
+    box = {}
+
+    def _work():
+        try:
+            box["v"] = fn()
+        except Exception as e:
+            box["e"] = e
+
+    t = threading.Thread(target=_work, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        return False, None
+    if "e" in box:
+        return False, box["e"]
+    return True, box.get("v")
+
+
+def _disk_usage_bounded(mountpoint, timeout=1.0):
+    now = time.monotonic()
+    cached = _disk_usage_cache.get(mountpoint)
+    if cached is not None and now - cached[0] < 5:
+        return cached[1], cached[2]
+    if mountpoint in _disk_usage_slow:
+        return None, None
+
+    ok, value = _bounded(lambda: psutil.disk_usage(mountpoint), timeout)
+    if not ok:
+        _disk_usage_slow.add(mountpoint)
+        if isinstance(value, Exception):
+            log.debug("aimdo-viz: disk_usage(%s) failed: %s", mountpoint, value)
+        else:
+            log.warning("aimdo-viz: disk_usage(%s) 超过 %.1fs，已跳过该盘（网络盘/休眠盘常见）",
+                        mountpoint, timeout)
+        return None, None
+    du = value
+    _disk_usage_cache[mountpoint] = (time.monotonic(), du.total, du.free)
+    return du.total, du.free
+
+
 def _get_disk_partitions():
     if _disks_cache["tried"]:
         return _disks_cache["list"]
     _disks_cache["tried"] = True
-    try:
-        # all=False filters CD-ROM, removable, and network on Windows
-        parts = []
-        for p in psutil.disk_partitions(all=False):
-            parts.append({"mountpoint": p.mountpoint, "label": _get_volume_label(p.mountpoint)})
-        _disks_cache["list"] = parts
-    except Exception as e:
-        log.debug("aimdo-viz: disk_partitions failed: %s", e)
+
+    ok, parts = _bounded(lambda: psutil.disk_partitions(all=False), 2.0)
+    if not ok or not parts:
+        if isinstance(parts, Exception):
+            log.debug("aimdo-viz: disk_partitions failed: %s", parts)
+        return _disks_cache["list"]
+
+    result = []
+    for p in parts:
+        # GetVolumeInformationW 在断开的网络盘上也会阻塞，同样加超时
+        ok_label, label = _bounded(lambda mp=p.mountpoint: _get_volume_label(mp), 0.8)
+        result.append({"mountpoint": p.mountpoint, "label": label if ok_label else None})
+    _disks_cache["list"] = result
     return _disks_cache["list"]
 
 
@@ -747,11 +914,26 @@ _SNAPSHOT_MIN_AGE = 0.25      # 两次采集的最小间隔（秒），对应面
 _SNAPSHOT_IDLE_AFTER = 30.0   # 超过这么久没有请求就停止采集，让线程休眠
 _SNAPSHOT_FLAGS = ("disk", "pagefile", "faults", "list_disks")
 
+_SNAPSHOT_WARMING = '{"enabled":true,"warming":true}'
+
+# ── 精简模式（云机 / 远程 / 容器推荐）────────────────────────────────────
+# 只保留驱动级和系统级读取（NVML 显存/利用率/温度、psutil 内存/CPU），
+# 跳过 ComfyUI 模型内省（model_size/loaded_size/VBAR）与 torch 显存统计。
+# 这些调用要进 CUDA/aimdo 内部状态，在云机上与正在执行的工作流争用时
+# 可能长时间阻塞（Crystools 完全不碰它们，所以它在云机上一直很稳）。
+_SAFE_ENV = os.environ.get("XB_HW_SAFE", "").strip().lower() in ("1", "on", "true", "yes")
+_safe_state = {"enabled": _SAFE_ENV}
+
+
+def _safe_mode():
+    return _safe_state["enabled"]
+
 _snapshot_lock = threading.Lock()
-# 采集串行化：LHM/ROCm/NVML 的全局状态不是线程安全的，后台线程与
-# 「启动后首次请求」不能同时读硬件。
+# 采集串行化：LHM/ROCm/NVML 的全局状态不是线程安全的。
 _snapshot_build_lock = threading.Lock()
-_snapshot = {"payload": None, "body": None, "time": 0.0}
+_snapshot = {"payload": None, "body": None, "time": 0.0,
+             "build_ms": 0.0, "builds": 0, "slow_builds": 0,
+             "last_error": None, "started": 0.0}
 _snapshot_req = {"lock": threading.Lock(), "flags": {}, "last_request": 0.0}
 _snapshot_wake = threading.Event()
 _snapshot_worker = {"lock": threading.Lock(), "thread": None}
@@ -764,6 +946,7 @@ def _current_snapshot_query():
 
 def _snapshot_worker_loop():
     last_build = 0.0
+    _slow_streak = 0
     while True:
         _snapshot_wake.wait(timeout=_SNAPSHOT_IDLE_AFTER)
         _snapshot_wake.clear()
@@ -775,18 +958,46 @@ def _snapshot_worker_loop():
         delay = _SNAPSHOT_MIN_AGE - (now - last_build)
         if delay > 0:
             time.sleep(delay)  # 限制采集频率，客户端刷得再快也不会压垮驱动
+        started = time.monotonic()
         try:
             with _snapshot_build_lock:
                 payload = _build_vram_payload(_current_snapshot_query())
             body = json.dumps(payload)
         except Exception as e:
-            log.warning("aimdo-viz: snapshot build failed: %s", e)
+            with _snapshot_lock:
+                _snapshot["last_error"] = repr(e)
+            _throttled_log("warning", "build", "aimdo-viz: snapshot build failed: %s", e, every=30.0)
             continue
+        elapsed = time.monotonic() - started
         last_build = time.monotonic()
         with _snapshot_lock:
             _snapshot["payload"] = payload
             _snapshot["body"] = body
             _snapshot["time"] = last_build
+            _snapshot["build_ms"] = elapsed * 1000
+            _snapshot["timings"] = payload.get("timings_ms") if isinstance(payload, dict) else None
+            _snapshot["builds"] += 1
+            if elapsed > 1.0:
+                _snapshot["slow_builds"] += 1
+            builds = _snapshot["builds"]
+
+        if elapsed > 1.0:
+            _throttled_log("warning", "slow",
+                           "aimdo-viz: 采集耗时 %.0fms（云机/虚拟机上的驱动或网络盘可能很慢）",
+                           elapsed * 1000, every=60.0)
+
+        # 自愈：连续两次采集都超过 1.3s，说明这台机器读硬件很贵（云机/容器常见）。
+        # 自动降级成只读驱动级数据，避免持续与工作流抢 CUDA/驱动资源。
+        # 跳过前两次（首次采集含 NVML/LHM 初始化，天然偏慢）。
+        if builds > 2 and elapsed > 1.3 and not _safe_mode():
+            _slow_streak += 1
+            if _slow_streak >= 2:
+                _safe_state["enabled"] = True
+                _throttled_log("warning", "autosafe",
+                               "aimdo-viz: 采集持续偏慢，已自动切换到精简模式"
+                               "（跳过模型列表与 torch 统计）；可在设置面板关闭")
+        else:
+            _slow_streak = 0
 
 
 def _start_snapshot_worker():
@@ -797,10 +1008,15 @@ def _start_snapshot_worker():
         t = threading.Thread(target=_snapshot_worker_loop, name="xb-hw-monitor", daemon=True)
         _snapshot_worker["thread"] = t
         t.start()
+        with _snapshot_lock:
+            _snapshot["started"] = time.monotonic()
 
 
 @routes.get("/aimdo/vram")
 async def aimdo_vram_status(request):
+    # 这个 handler 里绝不能有硬件读取或线程池调用：
+    # 采集全部由 xb-hw-monitor 线程负责，这里只登记参数并返回最新快照。
+    # 这样即使某台机器的驱动/磁盘把采集卡死，ComfyUI 的 HTTP/WebSocket 也照常工作。
     query = {k: v for k, v in request.query.items()}
     with _snapshot_req["lock"]:
         _snapshot_req["flags"] = {k: (query.get(k) == "1") for k in _SNAPSHOT_FLAGS}
@@ -808,33 +1024,87 @@ async def aimdo_vram_status(request):
     _start_snapshot_worker()
 
     with _snapshot_lock:
-        payload = _snapshot["payload"]
         body = _snapshot["body"]
 
-    if payload is None:
-        # 启动后第一次请求：同步采一次，保证面板立刻有数据；之后全部走后台线程。
-        try:
-            def _initial_build():
-                with _snapshot_build_lock:
-                    return _build_vram_payload(query)
-            payload = await asyncio.to_thread(_initial_build)
-            body = json.dumps(payload)
-        except Exception as e:
-            log.warning("aimdo-viz: initial snapshot failed: %s", e)
-            payload = {"enabled": False}
-            body = json.dumps(payload)
-        with _snapshot_lock:
-            _snapshot["payload"] = payload
-            _snapshot["body"] = body
-            _snapshot["time"] = time.monotonic()
-
     _snapshot_wake.set()  # 通知后台线程：参数/客户端有变化，尽快刷新一次
-    if body is None:
-        body = json.dumps(payload)
-    return web.Response(body=body, content_type="application/json")
+    return web.Response(body=body or _SNAPSHOT_WARMING, content_type="application/json")
+
+
+@routes.get("/aimdo/diag")
+async def aimdo_diag(request):
+    """排查用：看清每个采集后端的状态和耗时（云机卡顿时先看这里）。"""
+    with _snapshot_lock:
+        snap = dict(_snapshot)
+    computer = _lhm_state.get("computer")
+    return web.json_response({
+        "platform": platform.system(),
+        "python": platform.python_version(),
+        "snapshot": {
+            "has_payload": snap["payload"] is not None,
+            "age_s": round(time.monotonic() - snap["time"], 2) if snap["time"] else None,
+            "build_ms": round(snap["build_ms"], 1),
+            "builds": snap["builds"],
+            "slow_builds": snap["slow_builds"],
+            "last_error": snap["last_error"],
+            "safe_mode": _safe_mode(),
+            "timings_ms": snap.get("timings"),
+        },
+        "lhm": {
+            "checked": _lhm_state["checked"],
+            "available": _lhm_state["available"],
+            "has_computer": computer is not None,
+            "last_ms": round(_lhm_state["last_ms"], 1),
+            "disabled_reason": _lhm_state["disabled_reason"],
+            "env": _LHM_ENV,
+        },
+        "amd": {"available": _amd_state.get("available"),
+                "gpu_name": _amd_state.get("gpu_name"),
+                "via": "lhm" if _lhm_state.get("available") else _amd_state.get("rocm_smi_path")},
+        "nvml": {"tried": _nvml_state.get("tried"), "gpu": _nvml_state.get("gpu_name")},
+        "disk_slow": sorted(_disk_usage_slow),
+        "logs": [{"t": t, "msg": m} for t, m in _LOG_HISTORY[-20:]],
+    })
+
+
+@routes.post("/aimdo/mode")
+async def aimdo_mode_toggle(request):
+    """精简模式开关：只保留驱动/系统级采集，跳过 ComfyUI 与 torch 内部查询。"""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    want = bool(data.get("safe", True))
+    changed = want != _safe_state["enabled"]
+    _safe_state["enabled"] = want
+    if changed:
+        _snapshot_wake.set()
+        log.info("aimdo-viz: 精简模式 %s", "已开启" if want else "已关闭")
+    return web.json_response({"status": "ok", "safe_mode": want})
+
+
+@routes.post("/aimdo/lhm")
+async def aimdo_lhm_toggle(request):
+    """设置面板调用：运行期开启/关闭 LibreHardwareMonitor（DLL/CLR）。"""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    enabled = bool(data.get("enabled", True))
+    if _set_lhm_enabled(enabled):
+        log.info("aimdo-viz: LibreHardwareMonitor %s", "已开启" if enabled else "已关闭")
+    return web.json_response({"status": "ok", "lhm_enabled": enabled})
+
+
+_timings = {}
+
+
+def _mark(name, t0):
+    _timings[name] = round((time.monotonic() - t0) * 1000, 1)
 
 
 def _build_vram_payload(query):
+    _timings.clear()
+    t_all = time.monotonic()
     device = comfy.model_management.get_torch_device()
     if not torch.cuda.is_available() or device.type != "cuda":
         return {"enabled": False}
@@ -842,7 +1112,8 @@ def _build_vram_payload(query):
     aimdo_active = getattr(comfy.memory_management, 'aimdo_enabled', False) and comfy_aimdo is not None
 
     models = []
-    loaded_models = list(comfy.model_management.current_loaded_models)
+    _t = time.monotonic()
+    loaded_models = [] if _safe_mode() else list(comfy.model_management.current_loaded_models)
     for model_idx, lm in enumerate(loaded_models):
         patcher = lm.model
         if patcher is None:
@@ -894,7 +1165,7 @@ def _build_vram_payload(query):
                         "residency": _vbar_residency(vbar, used_pages),
                     })
                 except Exception as e:
-                    log.warning("aimdo-viz: VBAR query failed: %s", e)
+                    _throttled_log("warning", "vbar", "aimdo-viz: VBAR query failed: %s", e)
 
         entry = {
             "index": model_idx,
@@ -914,7 +1185,9 @@ def _build_vram_payload(query):
 
     has_dynamic = any(m.get("dynamic") for m in models)
     aimdo_usage = comfy_aimdo.control.get_total_vram_usage() if aimdo_active and has_dynamic else 0
+    _mark("models", _t)
 
+    _t = time.monotonic()
     # prefer NVML (device-wide on every driver model) and fall back to cudaMemGetInfo
     # — the latter under-reports on Windows WDDM by hiding other processes' VRAM.
     _mem = _nvml_mem_info(device)
@@ -923,20 +1196,24 @@ def _build_vram_payload(query):
     else:
         free_cuda, total_vram = torch.cuda.mem_get_info(device)
 
-    try:
-        gpu_util = torch.cuda.utilization(device)
-    except Exception:
-        gpu_util = None
+    if _safe_mode():
+        # 精简模式：torch 的 CUDA 查询跳过，直接走 NVML（与 Crystools 同路）
+        gpu_util = gpu_temp = gpu_power = None
+    else:
+        try:
+            gpu_util = torch.cuda.utilization(device)
+        except Exception:
+            gpu_util = None
 
-    try:
-        gpu_temp = torch.cuda.temperature(device)
-    except Exception:
-        gpu_temp = None
+        try:
+            gpu_temp = torch.cuda.temperature(device)
+        except Exception:
+            gpu_temp = None
 
-    try:
-        gpu_power = torch.cuda.power_draw(device)  # mW
-    except Exception:
-        gpu_power = None
+        try:
+            gpu_power = torch.cuda.power_draw(device)  # mW
+        except Exception:
+            gpu_power = None
     gpu_power_limit = _nvml_power_limit(device)  # mW
 
     # ── NVIDIA 回退方案 ──
@@ -979,6 +1256,8 @@ def _build_vram_payload(query):
     if gpu_name is None and _amd_state.get("gpu_name"):
         gpu_name = _amd_state["gpu_name"]
 
+    _mark("gpu", _t)
+
     # non-blocking; first call after process start returns 0, subsequent calls are real
     try:
         cpu_util = psutil.cpu_percent(interval=None)
@@ -986,24 +1265,38 @@ def _build_vram_payload(query):
         cpu_util = None
 
     # pytorch internal stats
-    stats = torch.cuda.memory_stats(device)
-    torch_active = stats.get('active_bytes.all.current', 0)
-    torch_reserved = stats.get('reserved_bytes.all.current', 0)
+    _t = time.monotonic()
+    if _safe_mode():
+        torch_active = torch_reserved = 0
+    else:
+        stats = torch.cuda.memory_stats(device)
+        torch_active = stats.get('active_bytes.all.current', 0)
+        torch_reserved = stats.get('reserved_bytes.all.current', 0)
+    _mark("torch_stats", _t)
 
     ram = psutil.virtual_memory()
     proc = psutil.Process()
 
     process_ram = proc.memory_info().rss
+    _mark("psutil", _t)
+
+    _t = time.monotonic()
     swap_total = swap_used = 0
-    if query.get("pagefile") == "1":
-        swap_total, swap_used = _pagefile_usage()
+    if query.get("pagefile") == "1" and not _safe_mode():
+        ok_pf, pf = _bounded(_pagefile_usage, 1.5)
+        if ok_pf and pf:
+            swap_total, swap_used = pf
+        elif not ok_pf and pf is not None and not isinstance(pf, Exception):
+            log.debug("aimdo-viz: pagefile 查询超时，本轮跳过")
 
     hard_faults = None
-    if query.get("faults") == "1":
-        hard_faults = _hard_fault_count()
+    if query.get("faults") == "1" and not _safe_mode():
+        ok_hf, hf = _bounded(_hard_fault_count, 1.5)
+        if ok_hf:
+            hard_faults = hf
 
     disk_read = disk_write = None
-    if query.get("disk") == "1":
+    if query.get("disk") == "1" and not _safe_mode():
         try:
             d = psutil.disk_io_counters()
             if d is not None:
@@ -1013,20 +1306,18 @@ def _build_vram_payload(query):
 
     # client opts in by sending list_disks=1; backend skips entirely when absent.
     disks_list = None
-    if query.get("list_disks") == "1":
+    if query.get("list_disks") == "1" and not _safe_mode():
         disks_list = []
         for p in _get_disk_partitions():
             entry = {"mountpoint": p["mountpoint"], "label": p["label"], "total": None, "free": None}
-            try:
-                du = psutil.disk_usage(p["mountpoint"])
-                entry["total"] = du.total
-                entry["free"] = du.free
-            except Exception as e:
-                log.debug("aimdo-viz: disk_usage(%s) failed: %s", p["mountpoint"], e)
+            total, free = _disk_usage_bounded(p["mountpoint"])
+            entry["total"] = total
+            entry["free"] = free
             disks_list.append(entry)
 
     total_pinned = sum(m.get("pinned_ram", 0) for m in models)
     total_loaded_ram = sum(m.get("loaded_ram", 0) for m in models)
+    _mark("flags", _t)
 
     # ── 共享显存（AMD LHM / NVIDIA NVML 可选） ──
     shared_mem_used = None
@@ -1063,6 +1354,8 @@ def _build_vram_payload(query):
         "shared_mem_used": shared_mem_used,
         "shared_mem_total": shared_mem_total,
         "models": models,
+        "safe_mode": _safe_mode(),
+        "timings_ms": dict(_timings, total=round((time.monotonic() - t_all) * 1000, 1)),
     }
 
 @routes.post("/aimdo/unload_all")
