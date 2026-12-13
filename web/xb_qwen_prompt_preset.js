@@ -112,7 +112,7 @@ const BATCH_MAX = 4096;
 // ── 主流模型的空 latent（选项名 = 模型名，规格按官方 latent_format；必须与后端 _OFFICIAL_LATENT_ROWS 逐字一致）──
 // 选项按首字母（A→Z，不区分大小写）排列；DEFAULT_LATENT_KIND 固定 Z-image，不受排序影响。
 const LATENT_KINDS = [
-  "Anima", "Boogu", "Flux2", "Hunyuan", "Krea2", "MiniMax-H3", "Qwen-image", "SD3", "SDXL", "Z-image",
+  "Anima", "Boogu", "Flux2", "Hunyuan", "Krea2", "MiniMax-H3", "Qwen-image", "SD3", "SDXL", "SenseNova-U1.6", "Z-image",
 ];
 // 每项：channels(通道) / hDiv・wDiv(下采样除数) / step(尺寸步长 = 各模型官方最小步长) / min・max / batchMax / downscale / desc(悬停说明)
 // 步长 = 下采样 × patch2：Anima/Boogu/SDXL = 8、Flux2 = 16、Krea2/SD3/Z-image = 16、Qwen-image = 32（按需求锁 32）、Hunyuan = 32
@@ -126,6 +126,7 @@ const LATENT_KIND_SPEC = {
   "Qwen-image": { channels: 16, hDiv: 8, wDiv: 8, step: 32, min: 32, max: 16384, batchMax: 4096, downscale: 8, desc: "Qwen-image：16 通道 · /8 · 步长 32（官方 latent_format = Wan21，采样时自动补 T 维；按需求锁 32）" },
   "SD3": { channels: 16, hDiv: 8, wDiv: 8, step: 16, min: 16, max: 16384, batchMax: 4096, downscale: 8, desc: "SD3：16 通道 · /8 · 步长 16（官方 EmptySD3LatentImage）" },
   "SDXL": { channels: 4, hDiv: 8, wDiv: 8, step: 8, min: 16, max: 16384, batchMax: 4096, downscale: 8, desc: "SDXL：4 通道 · /8 · 步长 8（官方 EmptyLatentImage）" },
+  "SenseNova-U1.6": { channels: 3, hDiv: 1, wDiv: 1, step: 32, min: 64, max: 4096, batchMax: 64, downscale: 0, desc: "SenseNova-U1.6：3 通道 · 原尺寸 [B,3,H,W]（像素空间、不降采样）· 步长 32 · 64~4096 · batch 上限 64（官方 Empty HiDream-O1 Latent Image）" },
   "Z-image": { channels: 16, hDiv: 8, wDiv: 8, step: 16, min: 16, max: 16384, batchMax: 4096, downscale: 8, desc: "Z-image：16 通道 · /8 · 步长 16（官方 latent_format = Flux）" },
 };
 const DEFAULT_LATENT_KIND = "Z-image";
@@ -1784,9 +1785,67 @@ function finalPrompt(mode, presetText, lang, body, io) {
   return preset.replace(/[。．.\s]+$/, "") + "。" + core;
 }
 
-/** 空 latent 规格（未知值 → 默认 4 通道；与后端 latent_kind_spec 一致） */
+/**
+ * 后端权威规格表（/xb_toolbox/latent_kinds）：拉一次并合并进本地表。
+ *
+ * ⎠ 为什么需要：本地 `LATENT_KIND_SPEC` 会随浏览器缓存过期 —— 后端新加了 latent 类型、
+ *    前端还是旧表时，`latentSpec()` 会落到默认（Z-image，步长 16），于是「选了新类型但步长没变」。
+ *    以 Python 的表为准就彻底解决这一类问题（以后新增类型只改 Python 即可）。
+ */
+let LATENT_SPEC_PROMISE = null;
+function loadLatentSpecs() {
+  if (!LATENT_SPEC_PROMISE) {
+    LATENT_SPEC_PROMISE = (async () => {
+      try {
+        const r = await api.fetchApi("/xb_toolbox/latent_kinds");
+        if (!r || !r.ok) return false;
+        const data = await r.json();
+        const kinds = (data && data.kinds) || {};
+        let n = 0;
+        for (const name of Object.keys(kinds)) {
+          const sp = kinds[name];
+          if (!sp || typeof sp !== "object") continue;
+          const cur = LATENT_KIND_SPEC[name] || {};
+          LATENT_KIND_SPEC[name] = {
+            channels: sp.channels ?? cur.channels,
+            hDiv: sp.h_div ?? cur.hDiv,
+            wDiv: sp.w_div ?? cur.wDiv,
+            step: sp.step ?? cur.step,
+            min: sp.min ?? cur.min,
+            max: sp.max ?? cur.max,
+            batchMax: sp.batch_max ?? cur.batchMax,
+            downscale: sp.downscale ?? cur.downscale,
+            desc: cur.desc || `${name}：${sp.channels} 通道 · 步长 ${sp.step}（规格来自后端）`,
+          };
+          // 也补进下拉选项表：老版本前端表里没有这个类型时，pickOpt() 才不会把它当非法值退回默认
+          if (!LATENT_KINDS.includes(name)) LATENT_KINDS.push(name);
+          n++;
+        }
+        if (n > 0) {
+          try { LATENT_KINDS.sort((a, b) => String(a).localeCompare(String(b), "en", { sensitivity: "base" })); } catch (_) { /* ignore */ }
+        }
+        return n > 0;
+      } catch (_) {
+        return false;
+      }
+    })();
+  }
+  return LATENT_SPEC_PROMISE;
+}
+
+/** 空 latent 规格：优先后端表；未知类型不静默冒充 Z-image（会打印告警，提示硬刷新） */
 function latentSpec(kind) {
-  return LATENT_KIND_SPEC[String(kind || "")] || LATENT_KIND_SPEC[DEFAULT_LATENT_KIND];
+  const key = String(kind || "");
+  const sp = LATENT_KIND_SPEC[key];
+  if (sp) return sp;
+  try {
+    if (key && !latentSpec.__warned?.[key]) {
+      latentSpec.__warned = latentSpec.__warned || {};
+      latentSpec.__warned[key] = 1;
+      console.warn(`[XB-生图提示词预设] 前端没有「${key}」的规格表（浏览器缓存可能过期）：请 Ctrl+Shift+R 硬刷新。本拍按默认步长 ${LATENT_KIND_SPEC[DEFAULT_LATENT_KIND].step} 处理。`);
+    }
+  } catch (_) { /* ignore */ }
+  return LATENT_KIND_SPEC[DEFAULT_LATENT_KIND];
 }
 /** 把任意值归一到合法枚举（缺失/None/非法 → 默认） */
 function pickOpt(options, value, def) {
@@ -3081,6 +3140,12 @@ function setupNode(node) {
     else if (cur < 1) setWidgetValue(wB, 1);
   });
 
+  // 拉一次后端的权威规格表：到了就按最新 step/min/max 重新归一（避免前端表过期导致步长不对）
+  loadLatentSpecs().then((ok) => {
+    if (!ok) return;
+    try { applyKindLimits(); snapByWidth(); } catch (_) { /* ignore */ }
+  });
+
   // ── 隐藏字段的幽灵端口清理（V1 没有 socketless，高级字段也可能冒出端口） ──
   const killGhost = () => {
     try {
@@ -3882,7 +3947,7 @@ function xbrRenderHelp(body) {
     "  · 空 Latent：文生图直接进采样器；图生图不要接它",
     "",
     "【空latent 类型】",
-    "  Anima / Boogu / Flux2 / Hunyuan / Krea2 / MiniMax-H3 / Qwen-image / SD3 / SDXL / Z-image",
+    "  Anima / Boogu / Flux2 / Hunyuan / Krea2 / MiniMax-H3 / Qwen-image / SD3 / SDXL / SenseNova-U1.6 / Z-image",
     "  选你正在用的模型即可：通道数、下采样、尺寸步长、batch 上限会自动切换",
     "",
     "【常见问题】",

@@ -230,6 +230,9 @@ _OFFICIAL_LATENT_ROWS = [
     ("Qwen-image",  16, 8,  8,  32, 32, MAX_RESOLUTION, 4096, 8),
     ("SD3",         16, 8,  8,  16, 16, MAX_RESOLUTION, 4096, 8),
     ("SDXL",        4,  8,  8,  8,  16, MAX_RESOLUTION, 4096, 8),
+    # SenseNova-U1.6：官方 "Empty HiDream-O1 Latent Image" 是**像素空间** latent
+    #   = zeros([B, 3, H, W])（不降采样、无 downscale_ratio_spacial），步长 32，官方上下限 64~4096、batch 上限 64
+    ("SenseNova-U1.6", 3, 1, 1, 32, 64, 4096, 64, 0),
     ("Z-image",     16, 8,  8,  16, 16, MAX_RESOLUTION, 4096, 8),
 ]
 

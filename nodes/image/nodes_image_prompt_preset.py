@@ -205,6 +205,9 @@ _OFFICIAL_LATENT_ROWS = [
     ("Qwen-image",  16, 8,  8,  32, 32, MAX_RESOLUTION, 4096, 8),
     ("SD3",         16, 8,  8,  16, 16, MAX_RESOLUTION, 4096, 8),
     ("SDXL",        4,  8,  8,  8,  16, MAX_RESOLUTION, 4096, 8),
+    # SenseNova-U1.6：官方 "Empty HiDream-O1 Latent Image" 是**像素空间** latent
+    #   = zeros([B, 3, H, W])（不降采样、无 downscale_ratio_spacial），步长 32，官方上下限 64~4096、batch 上限 64
+    ("SenseNova-U1.6", 3, 1, 1, 32, 64, 4096, 64, 0),
     ("Z-image",     16, 8,  8,  16, 16, MAX_RESOLUTION, 4096, 8),
 ]
 
@@ -220,6 +223,34 @@ LATENT_KIND_SPEC = {
 }
 # 默认值固定为 Z-image（不随选项排序变化，保证老工作流/默认体验不变）
 DEFAULT_LATENT_KIND = "Z-image"
+
+# ── 把规格表通过 HTTP 交给前端：前端「按 latent类型切换分辨率步长」以这里为**唯一权威**。
+#    这样以后只改 Python 就能新增 latent 类型，前端即使 JS 表过期也不会算错步长
+#    （曾经就出现过「后端已加 SenseNova-U1.6，前端缓存还是旧表 → 步长回落成 16」的问题）。
+def _register_latent_kind_route():
+    try:
+        from server import PromptServer  # type: ignore
+        from aiohttp import web  # type: ignore
+    except Exception:
+        return
+    inst = PromptServer.instance
+    if getattr(inst, "_xb_latent_kinds_route", False):
+        return
+    inst._xb_latent_kinds_route = True
+
+    @inst.routes.get("/xb_toolbox/latent_kinds")
+    async def xb_latent_kinds(request):  # noqa: ANN001
+        return web.json_response({
+            "ok": True,
+            "default": DEFAULT_LATENT_KIND,
+            "kinds": LATENT_KIND_SPEC,
+        })
+
+
+try:
+    _register_latent_kind_route()
+except Exception:
+    pass
 # 各预设模式的默认预设句（可编辑字段 three_view_text 的默认值）：按「预设模式 × 输出语言」给。
 # · 无预设 = 不前置设定词（原样输出正文，用户完全可控）
 # · 人物三视图 / 人物四视图 / 人物五视图 / 背景纯透明 = 成句时自动把预设句拼在正文前（中文「。」/英文 ". "）
@@ -861,6 +892,7 @@ class XB_ImagePromptPreset:
                                "Moss-image 128ch·/16·16（同 Flux2）　Qwen-image 16ch·/8·32\n"
                                "Krea2 16ch·/8·16　Anima 16ch·/8·8　Boogu 16ch·/8·8\n"
                                "MiniMax-H3 24ch·/16·32（5 维 [B,24,1,H/16,W/16]，官方 MiniMax H3 Image Conditioning）\n"
+                               "SenseNova-U1.6 3ch·原尺寸 [B,3,H,W]·32（官方 Empty HiDream-O1 Latent Image）\n"
                                "SDXL 4ch·/8·8　SD3 16ch·/8·16　Hunyuan 64ch·/32·32\n"
                                "（步长 = 各模型官方最小步长，仅 Qwen-image 按需求锁 32；通道/下采样同样按官方 latent_format）",
                 }),

@@ -12,13 +12,12 @@
  *        用「编号」控件选择要输出的那一路，未选中的输入不参与执行。
  *
  * 两个「禁用」节点是**纯前端控制节点**（Python 端无输入无输出，不参与执行）：
- *   面板用 DOM widget 画（经典 + Nodes 2.0 都能点），选择结果存 node.properties。
- *   Nodes 2.0 下容器高度用 bindNodes2NodeFill 跟随节点，列表在容器内滚动。
+ *   每个勾选项 = 节点表面上的一个原生 toggle widget（经典画在节点里，Nodes 2.0 是原生开关），
+ *   选择结果存 node.properties；开关的 value 只是显示，真实状态直接读写画布节点的 mode。
  *   分组 / 节点都可以是子工作流（子图）里的，跨图定位后直接改它们的 mode。
  */
 
 import { app } from "../../scripts/app.js";
-import { bindNodes2NodeFill, isNodes2 } from "./xb_compat.js";
 
 const TYPE_GROUPS = "XB_DisableGroups";
 const TYPE_NODES = "XB_DisableNodes";
@@ -29,9 +28,7 @@ const MODE_ALWAYS = 0;    // 正常
 const MODE_NEVER = 2;     // 静音（mute）
 const MODE_BYPASS = 4;    // 绕过（bypass）
 
-const PANEL_MIN_H = 34;    // 单行时的最小面板高度
-const ROW_GAP = 3;
-const PANEL_PAD = 12;      // 容器上下 padding 6px + 6px
+const MIN_H = 34;    // 空列表时的最小高度（提示按钮那一行）
 const MIN_W = 260;
 
 const PROP_GROUPS = "xb_groups";     // ["分组标题", …]
@@ -476,7 +473,7 @@ function openPicker(node, kind) {
       });
     }
     markDirty(root);
-    refreshRows(node);
+    syncRowWidgets(node);
     close();
   };
 
@@ -497,40 +494,18 @@ function openPicker(node, kind) {
   setTimeout(() => { try { search.focus(); } catch (_) { /* ignore */ } }, 30);
 }
 
-/* ── 面板（DOM widget）────────────────────────────────────────────────── */
-function buildPanel(node, kind) {
-  const isGroups = kind === "groups";
-  const container = document.createElement("div");
-  container.style.cssText = "width:100%;height:100%;box-sizing:border-box;display:flex;flex-direction:column;"
-    + `gap:4px;padding:${PANEL_PAD / 2}px;overflow:visible;background:var(--xb-bg-raise);border-radius:6px;`;
-
-  // 节点表面只留「开关列表」——选择 / 禁用方式 / 切换模式 全部收进右键菜单
-  const list = document.createElement("div");
-  list.style.cssText = `flex:1 1 auto;min-height:0;overflow:visible;display:flex;flex-direction:column;gap:${ROW_GAP}px;`;
-  container.append(list);
-
-  node._xbPanelList = list;
-  node._xbPanel = container;
-
-  // DOM widget：经典模式按 computeSize 给高度，Nodes 2.0 按 computeLayoutSize 给最小高度
-  const widget = node.addDOMWidget?.("xb_toggle_panel", "XB_TOGGLE_PANEL", container, {
-    serialize: false,
-    hideOnZoom: false,
-  });
-  if (widget) {
-    try { delete widget.computeSize; } catch (_) { widget.computeSize = undefined; }
-    widget.options = widget.options || {};
-    widget.options.serialize = false;
-    widget.options.getMinHeight = () => PANEL_MIN_H;
-    widget.options.getHeight = () => "100%";
-    widget.computeSize = () => [Math.max(MIN_W, Math.round(node.size?.[0] || MIN_W)), panelHeightOf(node)];
-    widget.computeLayoutSize = () => ({ minHeight: panelHeightOf(node), maxHeight: undefined, minWidth: MIN_W });
-  }
+/* ── 节点表面：每个勾选项就是一个原生开关 widget ──────────────────────── */
+// 以前用 DOM 面板：必须量 DOM 高度再反推 node.size，量到的是「当前帧」的值，
+// 缩放 / 字体 / Vue 重排一变，中间的开关窗就跟着跳（忽上忽下忽大忽小）。
+// 现在直接把开关做成原生 toggle widget，位置和高度全部交给 LiteGraph 排版：
+//   · 经典模式画在节点里，Nodes 2.0 渲染成原生开关，和节点自带开关一模一样；
+//   · 开关永远贴着节点表面，缩放 / 刷新 / 折叠都不会错位；
+//   · 真实状态仍然只存在画布节点的 mode 上，widget 的 value 只是显示（serialize:false）。
+function installRowWidgets(node) {
   node.min_width = MIN_W;
   node.minWidth = MIN_W;
-  try { bindNodes2NodeFill(node, container, { min: PANEL_MIN_H }); } catch (_) { /* ignore */ }
-  // 交给 applyPanelHeight 决定高度（不要在挂载瞬间无脑 setSize，否则刷新页面会先跳一下）
-  setTimeout(() => { applyPanelHeight(node); }, 0);
+  node.__xbRowWidgets = [];
+  node.__xbRowKeys = [];
 }
 
 function modeOffOf(node) {
@@ -542,7 +517,7 @@ function restrictOf(node) {
   return ensureProps(node)[PROP_RESTRICT] === "one" ? "one" : "multi";
 }
 
-/** 当前行数据：[{ label, nodes, missing }]（分组/节点可能位于子工作流内部） */
+/** 当前行数据：[{ key, label, nodes, missing }]（分组/节点可能位于子工作流内部） */
 function rowsOf(node) {
   const root = rootGraphOf(node);
   const props = ensureProps(node);
@@ -555,6 +530,7 @@ function rowsOf(node) {
       const hit = findGroupExt(root, sg, title);
       const sgName = sgTitleOf(root, sg);
       out.push({
+        key: groupKey(sg, title),
         label: title || "（未命名分组）",
         tip: sgName ? `子图 ${sgName}` : "",     // 子图信息只放 tooltip，不占显示名
         nodes: hit ? groupNodes(hit.group) : [],
@@ -572,6 +548,7 @@ function rowsOf(node) {
       const sgName = sgTitleOf(root, sg);
       const title = it?.title || n?.title || `#${it?.id ?? "?"}`;
       out.push({
+        key: nodeKey(sg, it?.id),
         label: title,                            // 只显示节点名，不加子图前缀
         tip: sgName ? `子图 ${sgName}` : "",
         nodes: n ? [n] : [],
@@ -592,36 +569,73 @@ function rowEnabled(row) {
   return !!row.nodes.length && row.nodes.some((n) => !isOffMode(n.mode));
 }
 
-/** 点一行：按切换模式（多选 / 永远保持一个开启）改状态 */
-function toggleRow(node, index) {
+/** 设置某一行：按 key 找行，再按切换模式（多选 / 永远保持一个开启）改画布上的 mode */
+function applyRowEnabled(node, key, want) {
   const off = modeOffOf(node);
   const one = restrictOf(node) === "one";
   const rows = rowsOf(node);
+  const index = rows.findIndex((r) => r.key === key);
   const row = rows[index];
-  if (!row || !row.nodes.length) return true;
-  const graph = graphOf(node);
-  if (rowEnabled(row)) {
+  if (!row || !row.nodes.length) return false;
+  if (want) {
+    if (one) rows.forEach((r, i) => { if (i !== index) setModes(r.nodes, off); });
+    setModes(row.nodes, MODE_ALWAYS);
+  } else {
     // 永远保持一个开启 → 不许把最后一个开启的行关掉
     if (one && !rows.some((r, i) => i !== index && rowEnabled(r))) return false;
     setModes(row.nodes, off);
-  } else {
-    if (one) rows.forEach((r, i) => { if (i !== index) setModes(r.nodes, off); });
-    setModes(row.nodes, MODE_ALWAYS);
   }
   return true;
 }
 
-/** 开关外观（纯 CSS 的小滑块） */
-function buildSwitch(enabled, disabled) {
-  const box = document.createElement("span");
-  box.style.cssText = "flex:0 0 auto;position:relative;width:34px;height:18px;border-radius:9px;"
-    + `background:${disabled ? "var(--xb-border)" : enabled ? "#3f86d0" : "var(--xb-border)"};`
-    + "transition:background .15s;";
-  const knob = document.createElement("span");
-  knob.style.cssText = "position:absolute;top:2px;width:14px;height:14px;border-radius:7px;background:#fff;"
-    + `left:${enabled ? "18px" : "2px"};transition:left .15s;`;
-  box.append(knob);
-  return box;
+/** 行数对齐：少补多删（每个行对应一个原生 toggle widget） */
+function ensureRowWidgets(node, count) {
+  const list = node.__xbRowWidgets || (node.__xbRowWidgets = []);
+  while (list.length > count) {
+    const w = list.pop();
+    try { node.removeWidget?.(w); } catch (_) { /* ignore */ }
+  }
+  while (list.length < count) {
+    const idx = list.length;
+    const w = node.addWidget?.("toggle", `xb_row_${idx}`, false, (value) => {
+      if (node.__xbSyncing) return;
+      const key = (node.__xbRowKeys || [])[idx];
+      // 被「永远保持一个开启」拒绝时也要回写一次，把开关拨回真实状态
+      if (key == null || !applyRowEnabled(node, key, !!value)) syncRowWidgets(node);
+    }, { serialize: false });
+    if (!w) break;
+    try { w.serialize = false; } catch (_) { /* ignore */ }
+    try { if (w.options) w.options.serialize = false; } catch (_) { /* ignore */ }
+    list.push(w);
+  }
+  return list;
+}
+
+/** 一行都没有时：节点表面放一个原生按钮，点它打开选择对话框 */
+function ensureHintWidget(node, show) {
+  if (show && !node.__xbHint) {
+    const isGroups = node.type === TYPE_GROUPS;
+    const w = node.addWidget?.("button", isGroups ? "⚙️ 选择分组…" : "⚙️ 选择节点…", null,
+      () => openPicker(node, isGroups ? "groups" : "nodes"), { serialize: false });
+    if (w) {
+      try { w.serialize = false; } catch (_) { /* ignore */ }
+      node.__xbHint = w;
+    }
+  } else if (!show && node.__xbHint) {
+    try { node.removeWidget?.(node.__xbHint); } catch (_) { /* ignore */ }
+    node.__xbHint = null;
+  }
+}
+
+/** 行数变化后按内容重排一次高度（addWidget 只会撑高，这里负责收矮） */
+function fitRowHeight(node) {
+  try {
+    const size = node.computeSize?.();
+    if (!size) return;
+    const w = Math.max(Math.round(node.size?.[0] || 0), Math.round(size[0] || 0), MIN_W);
+    node.setSize?.([w, Math.max(MIN_H, Math.round(size[1] || 0))]);
+    markDirty(node.graph);
+  } catch (_) { /* ignore */ }
 }
 
 /** 已经被删掉的目标：连续两轮刷新都找不到 → 从选择里移除（选项跟着消失） */
@@ -649,7 +663,7 @@ function pruneMissingTargets(node) {
   if (!changed) {
     // 只是第一次没找到（可能是打包 / 撤销的中间状态）→ 稍后再确认一次
     if (anyMissing && !node.__xbPruneTimer) {
-      node.__xbPruneTimer = setTimeout(() => { node.__xbPruneTimer = 0; refreshRows(node); }, 450);
+      node.__xbPruneTimer = setTimeout(() => { node.__xbPruneTimer = 0; syncRowWidgets(node); }, 450);
     }
     return false;
   }
@@ -658,173 +672,41 @@ function pruneMissingTargets(node) {
   return true;
 }
 
-/** 重画面板列表（读的是画布上节点的真实 mode；找不到的目标直接不显示） */
-function refreshRows(node) {
-  const list = node._xbPanelList;
-  if (!list) return;
+/** 把画布上的真实状态同步到节点表面的开关上（开关本身不存状态） */
+function syncRowWidgets(node) {
+  if (!node || node.__xbDisposed) return;
   pruneMissingTargets(node);
-  const all = rowsOf(node);
-  // 目标已被删除的行不显示（连同它的索引一起记下来，点击时仍按原始顺序定位）
-  const rows = all.map((row, i) => ({ row, i })).filter((x) => !x.row.missing);
-  const rowChanged = node.__xbRowCount !== rows.length;
-  node.__xbRowCount = rows.length;
-  list.replaceChildren();
+  // 目标已被删除的行不显示
+  const shown = rowsOf(node).filter((r) => !r.missing);
+  const list = ensureRowWidgets(node, shown.length);
+  node.__xbRowKeys = shown.map((r) => r.key);
+  const countChanged = node.__xbRowCount !== shown.length;
+  node.__xbRowCount = shown.length;
 
-  if (!rows.length) {
-    const tip = document.createElement("div");
-    tip.textContent = (node.type === TYPE_GROUPS
-      ? "还没有选择分组 —— "
-      : "还没有选择节点 —— ")
-      + "右击本节点 →「" + (node.type === TYPE_GROUPS ? "选择分组" : "选择节点") + "…」勾选。";
-    tip.style.cssText = "padding:10px;color:var(--xb-text-dim);font-size:11px;line-height:1.6;";
-    list.append(tip);
-    applyPanelHeight(node, true);
-    return;
+  node.__xbSyncing = true;
+  try {
+    for (let i = 0; i < shown.length; i++) {
+      const row = shown[i];
+      const w = list[i];
+      if (!w) continue;
+      const enabled = rowEnabled(row);
+      const partial = enabled && row.nodes.some((n) => isOffMode(n.mode));
+      const label = row.label + (partial ? " ◐" : "");     // ◐ = 部分节点已关闭
+      if (w.label !== label) w.label = label;
+      if (w.options && w.options.label !== label) w.options.label = label;
+      if (w.tooltip !== row.tip) w.tooltip = row.tip;
+      if (!!w.value !== enabled) w.value = enabled;
+    }
+  } finally {
+    node.__xbSyncing = false;
   }
 
-  for (const { row, i: idx } of rows) {
-    const enabled = rowEnabled(row);
-    const partial = enabled && row.nodes.some((n) => isOffMode(n.mode));
-
-    const el = document.createElement("div");
-    el.style.cssText = "display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:5px;"
-      + `background:${enabled ? "#22456b" : "#1f1f1f"};`
-      + `border:1px solid ${enabled ? "#3f86d0" : "var(--xb-border)"};`
-      + "cursor:pointer;";
-
-    const name = document.createElement("span");
-    name.textContent = row.label + (partial ? " ◐" : "");
-    name.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-      + `font-size:12px;color:${enabled ? "#eaf4ff" : "#c8c8c8"};`;
-    name.title = [row.tip, row.nodes.length ? `${row.nodes.length} 个节点` : ""].filter(Boolean).join(" · ");
-    el.append(name, buildSwitch(enabled, false));
-
-    el.addEventListener("pointerdown", (e) => e.stopPropagation());
-    el.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation();
-      const ok = toggleRow(node, idx);
-      refreshRows(node);
-      if (!ok) {
-        // 永远保持一个开启：拒绝全关 → 闪一下提示
-        el.style.borderColor = "#e05555";
-        setTimeout(() => { try { el.style.borderColor = enabled ? "#3f86d0" : "var(--xb-border)"; } catch (_) { /* ignore */ } }, 450);
-      }
-    });
-    el.addEventListener("mouseenter", () => { el.style.filter = "brightness(1.18)"; });
-    el.addEventListener("mouseleave", () => { el.style.filter = ""; });
-    list.append(el);
-  }
-  applyPanelHeight(node, rowChanged);
+  ensureHintWidget(node, !shown.length);
+  if (countChanged) fitRowHeight(node);   // 只在行数变化时排一次，避免反复改尺寸
+  markDirty(node.graph);
 }
 
 /* ── 右键菜单（节点表面不再显示任何设置，全部收在这里）───────────────── */
-function panelContentHeight(node) {
-  const list = node._xbPanelList;
-  if (!list) return 0;
-  const kids = Array.from(list.children);
-  if (!kids.length) return 0;
-  let h = 0;
-  for (const c of kids) h += c.offsetHeight || 0;
-  return h + Math.max(0, kids.length - 1) * ROW_GAP;
-}
-
-function panelHeightOf(node) {
-  return node.__xbPanelH || PANEL_MIN_H;
-}
-
-/** 内容区之外的"chrome"（= 容器顶部偏移 + 底部留白 - 标题栏）——Nodes 2.0 的 node.size 不含标题栏 */
-function chromeOf(node) {
-  const box = node._xbPanel;
-  const root = box?.closest?.(".lg-node");
-  if (!box || !root) return 0;
-  let y = 0;
-  let cur = box;
-  while (cur && cur !== root) {
-    y += cur.offsetTop || 0;
-    cur = cur.offsetParent;
-  }
-  if (cur !== root) return 0;
-  let header = 0;
-  try {
-    const hEl = root.querySelector(".lg-node-header");
-    header = hEl ? hEl.offsetHeight : 0;
-  } catch (_) { header = 0; }
-  return Math.max(0, y - header) + 12;
-}
-
-/** 节点高度贴着开关数量走（不留空白，也不截断）——行数 / 行高变了都会重算 */
-function applyPanelHeight(node, force) {
-  const box = node._xbPanel;
-  if (!box) return;
-  if (node.__xbFitting) return;                 // 防止 setSize 引发的重排再触发自己
-  const content = panelContentHeight(node);
-  if (!content) return;                         // 还没渲染到 DOM，下次刷新再算
-  const h = Math.max(PANEL_MIN_H, Math.round(content + PANEL_PAD));
-  node.__xbPanelH = h;
-  const want = Math.max(MIN_W, Math.round(node.size?.[0] || MIN_W));
-  const nodeH = Math.round(node.size?.[1] || 0);
-  // ⚠️ 刷新页面 / 载入工作流时不要重排高度：
-  //    ① 字体还没就绪，量到的行高偏小（25 vs 32）；
-  //    ② 存档里本来就有正确高度。
-  //    所以刚挂载的一段窗口内只记录面板高度，不动 setSize。
-  if (performance.now() < (node.__xbSkipFitUntil || 0)) return;
-  // 收缩需连续两次量到同一个更小值才采纳（变高立即生效），避免字体/布局中间帧造成抖动；
-  // 但差异很大时（老的存档高度偏差）直接改，不然会在载入后一秒才"跳"一下。
-  const shrinkNow = (target) => target < nodeH - 2;
-  const allowShrink = (target) => {
-    if (force) return true;
-    if (Math.abs(nodeH - target) > 12) return true;
-    if (node.__xbShrinkCand === target) { node.__xbShrinkCand = null; return true; }
-    node.__xbShrinkCand = target;
-    return false;
-  };
-  const fit = (target) => {
-    node.__xbFitting = true;
-    try {
-      node.setSize?.([want, target]);
-      markDirty(node.graph);
-      // 经典模式下 DOM widget 是绝对定位的浮层，尺寸变化后要整幅重绘，否则画布上会残留旧边框
-      if (!isNodes2()) app.canvas?.draw?.(true, true);
-    } finally {
-      setTimeout(() => { node.__xbFitting = false; }, 80);
-    }
-  };
-  // 载入的节点高度只做很小幅度的容差（老的存档高度可能略有偏差，但不该为了几像素去重排）
-  const maybeFit = (target, tol) => {
-    const diff = Math.abs(nodeH - target);
-    if (diff <= tol) { node.__xbFitted = true; return; }
-    // 挂载后的第一次校正直接生效（一次性把旧存档高度对齐），之后才走防抖逻辑
-    if (!node.__xbFitted) {
-      node.__xbFitted = true;
-      fit(target);
-      return;
-    }
-    if (node.__xbFromWorkflow && !force && diff <= 3) return;
-    if (shrinkNow(target) && !allowShrink(target)) return;
-    fit(target);
-  };
-
-  // 经典模式：DOM widget 的高度由 LiteGraph 的 computeSize 决定，节点高度也交给 computeSize
-  // （这里不能用 Nodes 2.0 那套 nodeH - boxH 反推：经典模式容器高度不随 setSize 变，会一路膨胀）
-  if (!isNodes2()) {
-    const target = Math.round(node.computeSize?.()[1] || h + 40);
-    maybeFit(target, 4);
-    // 画布里 DOM widget 的高度是渲染时按旧尺寸铺的，直接钉住它，避免内容溢出到节点外
-    const wrap = box.parentElement;
-    if (wrap && wrap.classList?.contains("dom-widget") && wrap.style.height !== `${h}px`) wrap.style.height = `${h}px`;
-    if (box.style.height !== `${h}px`) box.style.height = `${h}px`;
-    return;
-  }
-
-  // 容器在节点内容区里的位置由布局决定（offsetTop 累加，与缩放无关）
-  // ⚠️ 不能用 nodeH - boxH 反推：容器还没被 bindNodes2NodeFill 填满时量出来会偏大，
-  //    之后 chrome + h 就会永远多出这几像素（实测 45 vs 38 ⇒ 节点永远高 7px）。
-  const chrome = chromeOf(node) || node.__xbChrome || 0;
-  node.__xbChrome = chrome;
-  if (!chrome) return;
-  maybeFit(chrome + h, 6);   // 几像素的差异不去动，避免载入时无意义的高度跳动
-}
-
 function addMenu(node, options) {
   const isGroups = node.type === TYPE_GROUPS;
   const graph = graphOf(node);
@@ -834,7 +716,7 @@ function addMenu(node, options) {
   const setAll = (mode) => {
     const rows = rowsOf(node);
     rows.forEach((r) => setModes(r.nodes, mode));
-    refreshRows(node);
+    syncRowWidgets(node);
   };
 
   const setRestrict = (value) => {
@@ -848,7 +730,7 @@ function addMenu(node, options) {
         else setModes(r.nodes, off);
       });
     }
-    refreshRows(node);
+    syncRowWidgets(node);
   };
 
   const setOffMode = (value) => {
@@ -860,7 +742,7 @@ function addMenu(node, options) {
         if (r.nodes.length && r.nodes.every((n) => n.mode === off)) setModes(r.nodes, next);
       }
     }
-    refreshRows(node);
+    syncRowWidgets(node);
   };
 
   options.unshift(
@@ -895,7 +777,7 @@ function addMenu(node, options) {
         // 永远保持一个开启：全关时保留第一项
         if (one && rows.length) {
           rows.forEach((r, i) => setModes(r.nodes, i === 0 ? MODE_ALWAYS : off));
-          refreshRows(node);
+          syncRowWidgets(node);
           return;
         }
         setAll(off);
@@ -914,26 +796,26 @@ function addMenu(node, options) {
           if (rows.length && !rows.some((r) => rowEnabled(r))) {
             setModes(rows[0].nodes, MODE_ALWAYS);
           }
-          refreshRows(node);
+          syncRowWidgets(node);
           return;
         }
         rows.forEach((r) => {
           const on = rowEnabled(r);
           setModes(r.nodes, on ? off : MODE_ALWAYS);
         });
-        refreshRows(node);
+        syncRowWidgets(node);
       },
     },
     {
       content: "🔄 刷新列表",
-      callback: () => refreshRows(node),
+      callback: () => syncRowWidgets(node),
     },
     {
       content: "🗑 清空选择",
       callback: () => {
         const props = ensureProps(node);
         if (isGroups) props[PROP_GROUPS] = []; else props[PROP_NODES] = [];
-        refreshRows(node);
+        syncRowWidgets(node);
       },
     },
     null,
@@ -945,17 +827,10 @@ function setupToggleNode(node) {
   if (node.__xbToggleReady) return;
   node.__xbToggleReady = true;
   node.__xbMountedAt = performance.now();
-  // 从工作流载入的节点：存档里已有高度，前 1.5s 一律不动高度（避免刷新时先变矮再弹回）
-  const props0 = ensureProps(node);
-  const fromWorkflow = Array.isArray(props0[PROP_GROUPS]) || Array.isArray(props0[PROP_NODES]);
-  node.__xbFromWorkflow = fromWorkflow;
-  // 等布局/字体稳定（约 0.7s）后再做唯一一次高度校正，之后只随行数变化调整
-  node.__xbSkipFitUntil = node.__xbMountedAt + 700;
-  const kind = node.type === TYPE_GROUPS ? "groups" : "nodes";
-  buildPanel(node, kind);
-  refreshRows(node);
+  installRowWidgets(node);
+  syncRowWidgets(node);
 
-  // 画布有增删（分组改名 / 节点被删 / 子图内容变化）→ 低频刷新列表，不打断交互
+  // 画布有增删（分组改名 / 节点被删 / 子图内容变化）→ 低频同步开关，不打断交互
   let lastSig = "";
   const sig = () => {
     const props = ensureProps(node);
@@ -964,29 +839,29 @@ function setupToggleNode(node) {
     const tree = graphTree(rootGraphOf(node));
     const nodes = tree.reduce((a, t) => a + (t.graph?._nodes || []).length, 0);
     const groups = tree.reduce((a, t) => a + (t.graph?._groups || []).length, 0);
-    return `${groups}|${nodes}|${tree.length}|${node.size?.[1] || 0}`
+    return `${groups}|${nodes}|${tree.length}`
       + `|${JSON.stringify(props[PROP_GROUPS] || null)}|${JSON.stringify(props[PROP_NODES] || null)}`
       + `|${restrictOf(node)}|${modeOffOf(node)}|${modes.join("")}`;
   };
   node.__xbTimer = setInterval(() => {
     if (!node.graph) return;
     const s = sig();
-    if (s !== lastSig) { lastSig = s; refreshRows(node); return; }
+    if (s !== lastSig) { lastSig = s; syncRowWidgets(node); return; }
     // 没有结构变化时也检查一下"已删除的目标"（载入的旧存档里可能带着已删条目）
-    if (pruneMissingTargets(node)) { lastSig = sig(); refreshRows(node); return; }
-    applyPanelHeight(node);        // 挂载 / 字体变化后校正高度
-  }, 500);
+    if (pruneMissingTargets(node)) { lastSig = sig(); syncRowWidgets(node); }
+  }, 400);
   const prevRemoved = node.onRemoved;
   node.onRemoved = function (...args) {
+    node.__xbDisposed = true;
     try { clearInterval(node.__xbTimer); } catch (_) { /* ignore */ }
     try { clearTimeout(node.__xbPruneTimer); } catch (_) { /* ignore */ }
     return prevRemoved?.apply(this, args);
   };
-  // 挂载后补两次刷新（首帧可能量不到容器高度，靠这里对齐）
-  setTimeout(() => { lastSig = sig(); refreshRows(node); }, 300);
-  setTimeout(() => { lastSig = sig(); refreshRows(node); }, 1200);
+  // 载入工作流时 configure 在 onNodeCreated 之后才写入选择 → 补两次同步
+  setTimeout(() => { lastSig = sig(); syncRowWidgets(node); }, 120);
+  setTimeout(() => { if (node.graph) { lastSig = sig(); syncRowWidgets(node); } }, 1200);
   // 过了清理保护期后再回头看一次：旧存档里已删除的条目在这里被清掉
-  setTimeout(() => { if (node.graph) { lastSig = sig(); refreshRows(node); } }, 3400);
+  setTimeout(() => { if (node.graph) { lastSig = sig(); syncRowWidgets(node); } }, 3400);
 }
 
 /* ── 切换任意：动态任意类型输入 ───────────────────────────────────────── */

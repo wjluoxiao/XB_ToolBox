@@ -484,7 +484,11 @@ K 被算成 3750px ⇒ 「最小节点高 = 内容高 + K − 30」被顶到 395
 | `lg-node-widgets` | 仅 `xb_compat.js`（已修） | 这就是本次 bug 的唯一现场 |
 | `closest(".lg-node")` + `clientHeight` 探针 | `bindNodes2BoxFill`、JZL `asset_manager.js` / `short_drama_creator.js` | 探针法算 K，实测仍正常 |
 | `--node-height` + `calc(` | `bindNodes2BoxFill`、`bindNodes2NodeFill`、神笔、外扩画板、JZL | 实测填充/缩放正常 |
-| `offsetTop` 累加取偏移 | `bindNodes2NodeFill`、`fast_toggle.js:chromeOf` | 布局像素，不受缩放影响 ✅ |
+| `offsetTop` 累加取偏移 | `bindNodes2NodeFill` | 布局像素，不受缩放影响 ✅ |
+
+> `fast_toggle.js`（禁用分组 / 禁用节点）原先也用 `chromeOf` 量容器偏移反推节点高度，
+> 开关窗会随缩放 / 重排「忽上忽下忽大忽小」；现已改为节点表面上的原生 toggle widget，
+> 尺寸完全交给 LiteGraph 排版，不再有任何 DOM 量高逻辑。
 
 > 结论：**只会命中原样的写法**（同一个 API）。同一类 bug 换一种写法（如探针法）搜不到，
 > 所以「搜到候选 → 必须逐个跑起来量一遍」才是完整流程。本次实测这些节点的
