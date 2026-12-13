@@ -31,9 +31,11 @@ class XB_AceLyrics:
                     "default": "",
                     "multiline": True,
                     "tooltip": (
-                        "歌词正文 + 段落标签（点上方「➕ 添加段落标签」插入，按钮显示中文、插入英文标签）。\n"
+                        "歌词正文 + 段落标签（点上方「➕ 添加段落标签 / 注记」插入）。\n"
+                        "面板三种模式：只插标签 / 标签+注记 / 只插注记；注记取自官方语料。\n"
                         "可用标签：" + " ".join(f"[{tag}]" for tag in TAG_LIST) + "\n"
-                        "破折号后写编曲注记：[Chorus - Full Band, Stacked Harmonies]\n"
+                        "官方写法是「[Chorus - Full Band, Stacked Harmonies]」：破折号后写编曲注记，"
+                        "这是控制谁唱 / 哪里进鼓 / 独奏放哪最直接的手段（官方 Checklist 要求主段落带注记）。\n"
                         "纯音乐：留空，或只写标签不写实词\n"
                         "⚠️ 不要写风格 / 乐器 / BPM（那是 caption 的事）"
                     ),

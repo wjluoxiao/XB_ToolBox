@@ -737,24 +737,25 @@ export function bindNodes2NodeFill(node, box, opts = {}) {
  * ============================================================
  * 目标：节点高度只由用户 / 工作流决定，DOM 内容适配节点（而不是反过来）。
  *
- * 做法（实测校准，不猜任何常量）：
- *   ① **探测 chrome**：临时把容器高度撑到 3000px，
- *      `chrome = 节点根元素 clientHeight − 容器 clientHeight`。
- *      这个差值只取决于节点壳（标题栏/插槽/footer），**与内容无关**，
- *      所以在任何内容状态下都能量准（旧写法用「实测 top」会随内容漂 ⇒ 越写越长）。
- *   ② 把容器 `maxHeight`（可选同时 `height`）设为 `calc(var(--node-height) - chrome px)`。
- *      `--node-height` 是前端写在 `.lg-node` 上的实时节点高度（Nodes 2.0）。
- *      拿不到就什么都不写（避免 calc 落到兜底值导致「先变长再缩回」）。
+ * 做法（不猜任何常量、不自己算可用高度）：
+ *   ① 前端用 `layoutNodeBody()` 把节点高度分配成若干 widget 行，DOM 部件占其中一行；
+ *      行高本身就是布局结果 ⇒ 容器只要 `height:100%` 就是该行高度。
+ *      与节点**同帧**变化（0 延迟），也不会出现「K 算错 → 底部一大片空白」。
+ *   ② 「最小节点高度」按实时布局量：`nat`（内容自然高）+ `K`（容器上方 + 该行下方固定件）− 标题栏。
+ *      容器上方/下方都用「两个元素 rect 相减」，与节点高度无关 ⇒ 无反馈回路。
  *   ③ 内部用 flex 压缩（提示词框 `flex:1 1 0; min-height:小值`），
- *      所以节点拖矮时内容自己让位（出现滚动条）而不会把节点撑高。
+ *      所以节点拖矮时内容自己让位（裁剪/滚动）而不会把节点撑高。
  *
- * ⚠️ 不写 node.size，因此不存在任何反馈回路：不会弹性、不会偶发变高、不可能无限变长。
+ * ⚠️ 不写 node.size（除了「不小于最小高度」和一次性的旧 bug 自愈），
+ *    因此不存在任何反馈回路：不会弹性、不会偶发变高、不可能无限变长。
  *
  * @param {object} node LiteGraph 节点
  * @param {HTMLElement} el 容器（DOM widget 内容）
  * @param {object} opts
  *   · minHeight  容器最小高度（防被压成 0）
- *   · definite   同时写 height（让内部 flex 真正压缩，甲滞留滚动条）
+ *   · autoMinHeight  是否自动测量并钳制节点最小高度（默认 true）
+ *   · presetH    新建时的默认节点高度；用于「旧版撑高 bug」的一次性自愈
+ *   · definite   （保留，兼容旧调用；现在总是写 height:100%）
  * @returns {Function} 干净撤销
  */
 export function bindDomWidgetFill(node, el, opts = {}) {
@@ -781,15 +782,37 @@ export function bindDomWidgetFill(node, el, opts = {}) {
         } catch (_) { /* ignore */ }
     };
 
+    /** 容器所在的那一层「小部件行」：从容器往上找到第一个**真正有高度**的祖先。
+     *
+     *  ⎠ 为什么不能再用 `.lg-node-widgets`：
+     *    新版本前端把它改成了 `display:contents` 的纯布局占位元素 ⇒ 它的 rect 是
+     *    `height:0 / top:0`。老代码拿它的 `bottom` 算「下方固定件高度」，
+     *    算出来等于整个节点高度（≈ 节点高），于是 K 变成几千 px、最小高度被顶到几千 px
+     *    ⇒ 节点下边缘一大片空白 + 拖不小（用户报障）。
+     *    这里改为「第一个 rect 高度 > 0 的祖先」，新旧结构都成立（旧结构就是 widgets 区本身）。
+     */
+    const areaEl = () => {
+        let p = el.parentElement;
+        for (let i = 0; i < 8 && p; i++) {
+            try {
+                const r = p.getBoundingClientRect();
+                if (r.height > 0.5 && r.top > 0) return p;
+            } catch (_) { /* ignore */ }
+            p = p.parentElement;
+        }
+        return null;
+    };
+
     /**
      * 量「内容自然高度」= 固定件（按钮区/标签/信息区…）+ 提示词框最小高度。
-     *   临时把容器高度放开成 auto，读 offsetHeight 得到内容真实需求高，然后原样恢复。
-     *   同一拍内不会有任何绘制，用户看不到。值只取决于宽度（换行）与 K（上方 widget 行数）。
+     *   临时把容器从「拉伸填满」放开成 auto（连 flex 一起放开，否则 flex-basis:0 会继续被拉伸），
+     *   读 offsetHeight 得到内容真实需求高，然后原样恢复。同一拍内不会有任何绘制。
      */
     const measureNatural = () => {
-        const ph = el.style.height, pm = el.style.maxHeight, pn = el.style.minHeight;
+        const ph = el.style.height, pm = el.style.maxHeight, pn = el.style.minHeight, pf = el.style.flex;
         let nat = 0;
         try {
+            el.style.flex = "0 0 auto";
             el.style.height = "auto";
             el.style.maxHeight = "none";
             el.style.minHeight = "0px";
@@ -799,92 +822,89 @@ export function bindDomWidgetFill(node, el, opts = {}) {
             el.style.height = ph;
             el.style.maxHeight = pm;
             el.style.minHeight = pn;
+            el.style.flex = pf;
         } catch (_) { /* ignore */ }
         return nat;
     };
 
     /**
-     * 每次重新实测「容器可用高度」——不缓存任何常量：
-     *   可用高 = 小部件区高度(实时) − 容器在该区内的顶部偏移(实时)。
+     * 让容器**填满前端分给它的那一行**，不自己算高度。
      *
-     * ⎠ 旧写法把 chrome（容器上方的高度）用 3000px 探针测一次就永久缓存，
-     *    但它并不是常量：节点上方的原生 widget 行数会变（内部字段显隐、输入查位变化、
-     *    工作流加载后 widget 重建），一旦它变小，容器就会比可用区短 ⇒ 底部留一大片空白（用户报障）。
-     *    现在每次都用实时布局量一次，不依赖任何缓存值。
+     *  ⎠ 前端现在（classic 渲染也是）用 `layoutNodeBody()` 把节点高度分配给各个 widget 行：
+     *    行高由「节点高 − 上方行 − 下方固定件」决定，本身就是布局结果。
+     *    容器只要 `height:100%` 就等于是该行高度 ⇒ 与节点同帧变化（0 延迟）、
+     *    不需要 calc(var(--node-height) − K) 这类自算公式，也就不会有 K 失准导致的空白。
      *
-     * ⎡ 不写 node.size，因此不存在反馈回路（不会弹性 / 偶发变高）。
-     */
-    /**
-     * 把容器高度写成 **CSS calc(var(--node-height) - K)**。
-     *
-     * ⎠ 为什么必须用 CSS而不是 JS 量一次写一次：
-     *    JS 写法要等下一拍（onResize 防抖 / ResizeObserver 回调）才能改容器高度，
-     *    拖拽时就会出现「节点先变高、提示词框迟一拍才跟着变」的延迟。
-     *    calc() 直接表达式依赖前端每帧更新的 --node-height ⇒ 节点和框**同一帧**变化（0 延迟）。
-     *
-     * ⎡ K 是不依赖节点高度的常量，每次用实时布局重量：
-     *    K = 容器顶部到节点顶部的偏移 + 小部件区下方的固定件高度（footer + 内边距）。
-     *    两项都是两个元素 rect 相减，与是否溢出无关、与节点高度无关 ⇒ **不存在反馈回路**。
-     *    只在上方 widget 行数变化（内部字段显隐、输入查位）时才会变，那种时候我们会重量并改写 calc 里的 K。
+     *  ⎡ 完全不写 node.size（除了下面「最小高度」的钳制），因此没有 DOM→size 反馈回路。
      */
     const apply = () => {
         try {
             const root = rootEl();
-            if (!root) { restore(); return; }                       // 经典渲染器 → 交回原生
-            const wa = el.closest ? el.closest(".lg-node-widgets") : null;
-            if (!wa) { restore(); return; }                          // 没有 2.0 小部件区 → 交回原生
+            if (!root) { restore(); return; }                        // 没有 DOM 节点壳 → 交回原生
             const nodeW = Number(node.size?.[0]) || 0;
             const nodeH = Number(node.size?.[1]) || 0;
             if (!(nodeW > 0) || !(nodeH > 0)) return;
             const rr = root.getBoundingClientRect();
-            const wr = wa.getBoundingClientRect();
-            const er = el.getBoundingClientRect();
             if (!(rr.width > 0) || !(rr.height > 0)) return;         // 还没真正布局
             const scale = rr.width / nodeW;                          // 画布缩放 / UI 缩放
             if (!(scale > 0.05) || !(scale < 20)) return;
+            const er = el.getBoundingClientRect();
             const topInRoot = (er.top - rr.top) / scale;             // 容器顶部 到 节点顶部
-            const bottomChrome = (rr.bottom - wr.bottom) / scale;    // 小部件区下方的固定件（footer + 内边距）
-            if (!(topInRoot >= -2) || !(bottomChrome >= 0)) return;  // 动画 / 未就绪
-            const K = Math.round(topInRoot + bottomChrome);
-            if (!(K >= 40) || K > 4000) return;                      // 非常识 → 本拍不写
-            let vh = "";
-            try { vh = getComputedStyle(root).getPropertyValue("--node-height").trim(); } catch (_) { /* ignore */ }
-            // 拿不到 --node-height 的环境（很老的前端 / 异常态）退化为固定 px
-            const h = vh ? `calc(var(--node-height) - ${K}px)` : `${Math.max(60, Math.round(nodeH + TITLE_H - K))}px`;
+            if (!(topInRoot >= -2)) return;                          // 动画 / 未就绪
+            const area = areaEl();
+            if (!area) { restore(); return; }
+            const ar = area.getBoundingClientRect();
+            const bottomChrome = (rr.bottom - ar.bottom) / scale;    // 该行下方的固定件（footer + 内边距）
+            if (!(bottomChrome >= -2) || bottomChrome > 400) return;  // 量偏了 → 本拍不写
+            const K = Math.round(topInRoot + Math.max(0, bottomChrome));
+            if (!(K >= 20) || K > 2000) return;                      // 非常识 → 本拍不写
+
             applied = true;
+            // 填满所属行：行高由前端布局给出 ⇒ 无需任何 calc / 无需 JS 逐帧同步
             if (el.style.flex !== "0 0 auto") el.style.flex = "0 0 auto";
-            if (opts.definite && el.style.height !== h) el.style.height = h;
-            if (el.style.maxHeight !== h) el.style.maxHeight = h;
+            if (el.style.height !== "100%") el.style.height = "100%";
+            if (el.style.maxHeight !== "100%") el.style.maxHeight = "100%";
             if (minH > 0 && el.style.minHeight !== minH + "px") el.style.minHeight = minH + "px";
+
             // 节点「最小高度」：保证最小时按钮区 + 提示词框全部同屏显示，
             // 不裁掉任何一部分，也不产生滚动条（容器 overflow:hidden）。
             //   内容自然高 nat = 固定件 + 提示词框最小高；可用高 = nodeH + 30 − K
             //   ⇒ 最小 nodeH = nat + K − 30
-            try {
-                if (opts.autoMinHeight !== false) {
-                    const key = Math.round(nodeW) + "@" + K;
-                    const now = Date.now();
-                    // 2 秒兜底重量一次：万一某一拍在布局过渡中量到偏大的值，
-                    // 之后会自己修正回去（否则那个偏大的下限会一直卡着）。
-                    if (key !== lastMinKey || now - lastMinAt > 2000) {
-                        lastMinKey = key;
-                        lastMinAt = now;
-                        const nat = measureNatural();
-                        if (nat > 20 && nat < 6000) {
-                            const need = Math.round(nat + K - TITLE_H);
-                            if (need > 0 && Math.abs((Number(node._xbMinNodeH) || 0) - need) > 1) {
-                                node._xbMinNodeH = need;
-                            }
+            if (opts.autoMinHeight !== false) {
+                const key = Math.round(nodeW) + "@" + K;
+                const now = Date.now();
+                // 2 秒兜底重量一次：万一某一拍在布局过渡中量到偏大的值，之后会自己修正回去。
+                if (key !== lastMinKey || now - lastMinAt > 2000) {
+                    lastMinKey = key;
+                    lastMinAt = now;
+                    const nat = measureNatural();
+                    if (nat > 20 && nat < 3000) {
+                        const need = Math.round(nat + K - TITLE_H);
+                        if (need > 100 && need < 3000 && Math.abs((Number(node._xbMinNodeH) || 0) - need) > 1) {
+                            node._xbMinNodeH = need;
                         }
                     }
-                    const need2 = Number(node._xbMinNodeH) || 0;
-                    if (need2 > 0 && nodeH < need2 - 0.5 && !fixingH) {
+                }
+                const need2 = Number(node._xbMinNodeH) || 0;
+                if (need2 > 0 && nodeH < need2 - 0.5 && !fixingH) {
+                    fixingH = true;
+                    try { node.setSize([nodeW, need2]); } catch (_) { /* ignore */ }
+                    fixingH = false;
+                }
+                // ── 一次性自愈：旧版前端的 bug 会把节点撑到 2000~4000px 并存进工作流。
+                //    载入这种工作流时把它拉回「新建时的默认高度」，用户就不用手动拖小了。
+                //    只在「高度明显异常（≥2000）且最小高度正常（<1200）」时动手，且每个节点只做一次
+                //    （用户主动把节点拖到 2000+ 不会被反复改）。
+                if (!node.__xbHealed) {
+                    node.__xbHealed = true;
+                    const ph = Number(opts.presetH) || 0;
+                    if (ph > 0 && need2 > 0 && need2 < 1200 && nodeH >= 2000 && !fixingH) {
                         fixingH = true;
-                        try { node.setSize([nodeW, need2]); } catch (_) { /* ignore */ }
+                        try { node.setSize([nodeW, Math.max(need2, Math.round(ph))]); } catch (_) { /* ignore */ }
                         fixingH = false;
                     }
                 }
-            } catch (_) { /* ignore */ }
+            }
         } catch (_) { /* ignore */ }
     };
 
@@ -894,14 +914,14 @@ export function bindDomWidgetFill(node, el, opts = {}) {
     try { requestAnimationFrame(() => { tick(); setTimeout(tick, 120); setTimeout(tick, 400); setTimeout(tick, 1000); }); }
     catch (_) { tick(); }
 
-    // 小部件区 / 根元素尺寸变化（节点拖拽、widget 重建、显隐变化）→ 立即重量
+    // 节点壳 / 所在行尺寸变化（节点拖拽、widget 重建、显隐变化）→ 立即重量
     try {
         if (typeof ResizeObserver === "function") {
             ro = new ResizeObserver(tick);
             const root = rootEl();
-            const wa = el.closest ? el.closest(".lg-node-widgets") : null;
+            const area = areaEl();
             if (root) ro.observe(root);
-            if (wa) ro.observe(wa);
+            if (area) ro.observe(area);
         }
     } catch (_) { ro = null; }
 

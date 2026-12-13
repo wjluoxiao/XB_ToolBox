@@ -682,6 +682,42 @@ def section_tag_english(label: str) -> str:
     return text
 
 
+# 常用编曲注记（破折号后的内容），分组的措辞都取自官方 200 条语料。
+# 官方 PROMPTING：`[Chorus - Full Band, Stacked Harmonies]` 这种写法就是训练语料的标注方式，
+# 是控制"谁唱 / 哪里进鼓 / 独奏放哪"最直接的手段；官方 Checklist 也要求主段落带注记。
+SECTION_NOTES = {
+    "人声 / Vocal": [
+        "Male Vocal", "Female Vocal", "Male & Female Vocals", "Male & Female Duet",
+        "Duet, Layered Harmonies", "Stacked Harmonies", "Layered Harmonies", "Gang Harmonies",
+        "Soft Female Vocal", "Soft Vocal", "Restrained Vocals", "Whispered Female Vocal",
+        "Ad-Libs", "Gospel Runs", "A cappella",
+    ],
+    "编制 / Arrangement": [
+        "Full Band", "Full Band Enters", "Full Band, Stacked Harmonies", "Full Band, Layered Vocals",
+        "Layered Vocals", "Stripped Back, Piano and Vocal", "Stripped Back, Bass and Percussion",
+        "Half-Time, Clean Guitar, Soft Vocal", "Biggest Chorus, Full Groove, Ad-Libs",
+        "Softer", "Softened", "Build",
+    ],
+    "器乐 / Instrumental": [
+        "Guitar Riff", "Guitar Solo", "Extended Guitar Solo", "Soaring Lead Guitar, Full Band",
+        "Melodic Electric Lead, Driving Drums", "Saxophone Solo", "Piano & Strings",
+        "Synth Arpeggio", "Clean Arpeggiated Guitar", "Banjo & Fiddle", "Fiddle Melody",
+        "Staccato Strings, Synth Hook",
+    ],
+    "过渡 / Transition": [
+        "Rising Strings, Snare Build", "Rising Synths, Snare Build", "Snare Build, Open Chords",
+        "Rising Guitars, Build", "Brass Accents, Build", "Call and Response", "Whistling", "with Choir",
+    ],
+    "收尾 / Ending": [
+        "Instrumental Fade Out", "Song Ends Abruptly", "Piano Fades Out",
+        "Beat Drops Out", "Guitars Ring Out, Drums Settle",
+    ],
+}
+
+# 需要检查"是否带编曲注记"的主段落前缀（官方 Checklist 的 main sections）
+MAIN_SECTION_PREFIXES = ("verse", "chorus", "pre-chorus", "post-chorus", "bridge")
+
+
 def genre_options():
     return FAMILY_OPTIONS
 

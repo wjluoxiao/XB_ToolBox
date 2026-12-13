@@ -84,7 +84,7 @@ erhu、dizi、sitar…）以及整张"节奏能量"选项已删除。
 > ⚠️ **出处可信 ≠ 模型一定照做。** ACE 对描述的理解仍是概率性的。
 > 另外：20 条配方是我们按语料频次做的组合，不是官方内容。
 
-### 段落标签的显示
+### 段落标签与编曲注记
 
 歌词面板的段落按钮显示「[中文]英文标签」，插入时**只取英文标签**：
 `[合唱]Chorus` → 插入 `[Chorus]`。
@@ -92,6 +92,28 @@ erhu、dizi、sitar…）以及整张"节奏能量"选项已删除。
 - 官方 PROMPTING 明列：Intro / Verse 1–2 / Pre-Chorus / Chorus / Post-Chorus / Bridge /
   Breakdown / Instrumental Break / Guitar Solo / Interlude / Final Chorus / Outro
 - 其余（Hook / Drop / Ad-lib / Verse 3）属社区写法，可用但不保证被稳定识别
+
+**编曲注记更重要。** 官方 `PROMPTING.md` 原话：
+
+> Add a short arrangement note after a dash: `[Chorus - Full Band, Stacked Harmonies]`…
+> **This is how the training lyrics were tagged, and it is the most direct way to shape each part of a song.**
+
+实测官方 200 条语料：**2189 个标签里有 1855 个（84.7%）带破折号注记**；官方 Checklist 也明确要求
+「main sections have short arrangement notes」。
+
+面板为此提供三种插入模式：
+
+| 模式 | 操作 | 插入结果 |
+|---|---|---|
+| 只插标签 | 点标签 | `[Chorus]` |
+| 标签 + 注记 | 先点标签选中，再点注记 | `[Chorus - Full Band, Stacked Harmonies]` |
+| 只插注记 | 光标放在已有标签后，点注记 | ` - Full Band, Stacked Harmonies` |
+
+注记分成五组（人声 / 编制 / 器乐 / 过渡 / 收尾），措辞都取自官方语料。
+面板工具栏还有 **A− / A+** 调字号、**− / +** 调界面大小（Ctrl/⌘+滚轮 同效），偏好记在浏览器里。
+
+预检也会提醒：主段落（Verse / Chorus / Bridge）如果缺注记，会报
+`主段落缺编曲注记：… 官方 Checklist 要求主段落带「 - 谁唱 / 什么编制」的短注记`。
 
 ---
 

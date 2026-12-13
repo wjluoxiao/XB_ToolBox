@@ -64,6 +64,19 @@ class LyricsCheckTests(unittest.TestCase):
         _notes, warnings = plan.check_lyrics_self(lyrics)
         self.assertTrue(any("副歌只出现一次" in item for item in warnings))
 
+    def test_missing_arrangement_notes_warns(self):
+        lyrics = "[Verse 1]\none\n\n[Chorus]\ntwo\n\n[Verse 2 - Male Vocal, Full Band]\nthree"
+        _notes, warnings = plan.check_lyrics_self(lyrics)
+        self.assertTrue(any("主段落缺编曲注记" in item for item in warnings))
+
+    def test_arrangement_notes_present_does_not_warn(self):
+        lyrics = ("[Verse 1 - Male Vocal, Piano Only]\none\n\n"
+                  "[Chorus - Full Band, Stacked Harmonies]\ntwo\n\n"
+                  "[Verse 2 - Male Vocal, Full Band]\nthree\n\n"
+                  "[Chorus - Full Band, Stacked Harmonies]\ntwo")
+        _notes, warnings = plan.check_lyrics_self(lyrics)
+        self.assertFalse(any("主段落缺编曲注记" in item for item in warnings))
+
     def test_budget_warns_past_4096(self):
         _notes, warnings = plan.check_budget("a" * 3000, "b" * 1200)
         self.assertTrue(any("4096" in item for item in warnings))
@@ -81,8 +94,10 @@ class PreflightReportTests(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_clean_input_reports_pass(self):
-        lyrics = ("[Verse 1]\nwalking down the road\n\n[Chorus]\nhold on tight\n\n"
-                  "[Verse 2]\nwalking down the road\n\n[Chorus]\nhold on tight")
+        lyrics = ("[Verse 1 - Female Vocal, Acoustic Guitar]\nwalking down the road\n\n"
+                  "[Chorus - Full Band, Stacked Harmonies]\nhold on tight\n\n"
+                  "[Verse 2 - Female Vocal, Full Band]\nwalking down the road\n\n"
+                  "[Chorus - Full Band, Stacked Harmonies]\nhold on tight")
         report, ok = plan.preflight_report("warm folk with fingerpicked guitar", lyrics)
         self.assertIn("✅ 通过验证", report)
         self.assertTrue(ok)

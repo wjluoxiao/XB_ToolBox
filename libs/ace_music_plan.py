@@ -213,6 +213,9 @@ def sung_text(lyrics: str) -> str:
 # ─────────────────────────────────────────────────────────────
 CONTRADICTIONS = (("slow", "high-energy"), ("慢", "炸"), ("安静", "激烈"), ("ballad", "dance"))
 
+# 官方 Checklist 里"主段落要带编曲注记"对应的段落前缀
+MAIN_SECTION_PREFIXES = ("verse", "chorus", "pre-chorus", "post-chorus", "bridge")
+
 
 def check_lyrics_self(lyrics: str) -> tuple:
     """只检查歌词自身，不依赖 caption / 时长。"""
@@ -228,8 +231,17 @@ def check_lyrics_self(lyrics: str) -> tuple:
         warnings.append("没有段落标签：官方用 [Verse 1] / [Chorus] / [Bridge] 描述结构，缺标签编曲会缺少线索")
     else:
         numbered = [tag for tag in tags if re.search(r"\d", tag)]
+        notes_count = sum(1 for tag in tags if " - " in tag)
         notes.append(f"段落 {len(sections)} 个、标签 {len(tags)} 个"
                      + ("（含编号，符合官方写法）" if numbered else "（未编号：重复段落建议写 [Verse 2]）"))
+        notes.append(f"带编曲注记的段落 {notes_count} / {len(tags)}"
+                     "（官方语料里 85% 的标签都带「 - 人声/编制」注记）")
+        main_tags = [tag for tag in tags
+                     if tag.split(" - ", 1)[0].strip().lower().startswith(MAIN_SECTION_PREFIXES)]
+        missing_notes = [tag for tag in main_tags if " - " not in tag]
+        if main_tags and len(missing_notes) >= 2:
+            warnings.append("主段落缺编曲注记：" + " ".join(f"[{tag}]" for tag in missing_notes[:4])
+                            + "。官方 Checklist 要求主段落带「 - 谁唱 / 什么编制」的短注记")
         choruses = [tag for tag in tags if tag.lower().startswith(("chorus", "final chorus", "hook"))]
         verses = [tag for tag in tags if tag.lower().startswith("verse")]
         if len(choruses) == 1 and len(verses) >= 2:

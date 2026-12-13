@@ -3606,7 +3606,7 @@ function setupNode(node) {
   //   提示词框是 flex:1 1 0 + 小 min-height，因此**节点拖矮时内容自己让位**，
   //   不会反过来把节点撑高（这就是「弹性 / 偶发变高」的根源）。
   try {
-    node._xbUnfillDom = bindDomWidgetFill(node, container, { minHeight: 120, definite: true });
+    node._xbUnfillDom = bindDomWidgetFill(node, container, { minHeight: 120, definite: true, presetH: DEFAULT_HEIGHT });
     node._xbRefillDom = () => { try { node._xbUnfillDom?.apply?.(); } catch (_) {} };
   } catch (_) { /* ignore */ }
 
