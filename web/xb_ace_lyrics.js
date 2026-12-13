@@ -4,19 +4,22 @@
  * 节点：XB_AceLyrics（后端 nodes_audio/nodes_ace_lyrics.py）
  *
  * 面板功能：
- *   · 三种插入模式：只插标签 / 标签+注记 / 只插注记
+ *   · 三种插入模式：只插标签 / 标签+注记 / 只插注记（蓝色选中态）
  *   · 段落标签（显示「[中文]English」，插入只取 English）
- *   · 常用编曲注记（官方 200 条语料里的破折号写法，分组显示）
- *   · 面板字号 A− / A+ 与界面缩放 − / +（记忆在 localStorage，Ctrl/⌘+滚轮也可）
+ *   · 常用编曲注记（官方 200 条语料里的破折号写法，带中文含义）
+ *   · 面板字号 A− / A+ 与界面缩放 − / +（偏好记在 localStorage，Ctrl/⌘+滚轮也可）
  *
  * 官方规范（docs/PROMPTING.md）：
  *   `[Chorus - Full Band, Stacked Harmonies]` 破折号后是编曲注记，这就是训练语料的标注方式；
  *   官方 Checklist 要求主段落带短注记；词写一次就唱一次。
+ *
+ * ⚠️ Nodes 2.0：`widget.element / inputEl` 可能是**已脱离文档**的旧元素，
+ *    真正显示的是 Vue 组件渲染的 textarea。定位 / 写入都必须走
+ *    `[data-node-id="…"]` 里的活 textarea，否则读不到光标（会退化成插到末尾）。
  */
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { setWidgetValue } from "./xb_compat.js";
 
 const NODE_TYPE = "XB_AceLyrics";
 const TEXT_WIDGET = "lyrics_text";
@@ -27,17 +30,71 @@ const LS_FONT = "xb_ace_lyrics_font";
 const LS_UI = "xb_ace_lyrics_ui";
 
 const MODES = [
-    { id: "tag", label: "只插标签", tip: "点标签 → 插入 [Chorus]（光标处，不换行）" },
+    { id: "tag", label: "只插标签", tip: "点标签 → 在光标处插入 [Chorus]（不换行）" },
     { id: "tag_note", label: "标签 + 注记", tip: "先点标签选中，再点注记 → 插入 [Chorus - Full Band, …]" },
     { id: "note", label: "只插注记", tip: "把光标放在已有标签后面（如 [Chorus|]），点注记 → 插入「 - Full Band, …」" },
 ];
 
-// 最近一次获得焦点的 textarea：点面板按钮时输入框会失焦，靠它把光标位置找回来
-let lastTextarea = null;
+/** 节点 id → 最近一次聚焦的 textarea（点面板按钮时输入框会失焦） */
+const lastByNode = new Map();
 document.addEventListener("focusin", (event) => {
     const el = event.target;
-    if (el && el.tagName === "TEXTAREA") lastTextarea = el;
+    if (!el || el.tagName !== "TEXTAREA") return;
+    const holder = el.closest?.("[data-node-id]");
+    const id = holder?.getAttribute?.("data-node-id");
+    lastByNode.set(id ? String(id) : "__any__", el);
 }, true);
+
+// 注记中文兜底表：后端未重启时 /xb_toolbox/ace_music 仍返回纯字符串数组，
+// 这里按英文注记补中文，保证面板始终可读（后端重启后会优先用 payload 里的 label）。
+const NOTE_CN = {
+    "Male Vocal": "男声", "Female Vocal": "女声", "Male & Female Vocals": "男女声",
+    "Male & Female Duet": "男女对唱", "Duet, Layered Harmonies": "对唱·叠层和声",
+    "Stacked Harmonies": "叠层和声", "Layered Harmonies": "分层和声",
+    "Gang Harmonies": "群唱和声", "Soft Female Vocal": "柔美女声",
+    "Soft Vocal": "轻柔人声", "Restrained Vocals": "克制人声",
+    "Whispered Female Vocal": "耳语女声", "Ad-Libs": "即兴伴唱",
+    "Gospel Runs": "福音转音", "A cappella": "无伴奏清唱",
+    "Full Band": "全编制", "Full Band Enters": "全编制进入",
+    "Full Band, Stacked Harmonies": "全编制·叠层和声",
+    "Full Band, Layered Vocals": "全编制·分层人声", "Layered Vocals": "分层人声",
+    "Stripped Back, Piano and Vocal": "收窄·钢琴+人声",
+    "Stripped Back, Bass and Percussion": "收窄·贝斯+打击乐",
+    "Half-Time, Clean Guitar, Soft Vocal": "半速·清音吉他·轻柔人声",
+    "Biggest Chorus, Full Groove, Ad-Libs": "最强副歌·完整律动·即兴伴唱",
+    "Softer": "更柔", "Softened": "转柔", "Build": "推进",
+    "Guitar Riff": "吉他动机", "Guitar Solo": "吉他独奏",
+    "Extended Guitar Solo": "延长吉他独奏",
+    "Soaring Lead Guitar, Full Band": "高飞主音吉他·全编制",
+    "Melodic Electric Lead, Driving Drums": "旋律电吉他主音·推进鼓",
+    "Saxophone Solo": "萨克斯独奏", "Piano & Strings": "钢琴+弦乐",
+    "Synth Arpeggio": "合成器琶音", "Clean Arpeggiated Guitar": "清音琶音吉他",
+    "Banjo & Fiddle": "班卓+小提琴", "Fiddle Melody": "小提琴旋律",
+    "Staccato Strings, Synth Hook": "断奏弦乐·合成器钩子",
+    "Rising Strings, Snare Build": "上扬弦乐·军鼓推进",
+    "Rising Synths, Snare Build": "上扬合成器·军鼓推进",
+    "Snare Build, Open Chords": "军鼓推进·开放和弦",
+    "Rising Guitars, Build": "上扬吉他·推进",
+    "Brass Accents, Build": "铜管重音·推进",
+    "Call and Response": "呼应", "Whistling": "口哨", "with Choir": "加入合唱",
+    "Instrumental Fade Out": "器乐淡出", "Song Ends Abruptly": "突然结束",
+    "Piano Fades Out": "钢琴淡出", "Beat Drops Out": "鼓点消失",
+    "Guitars Ring Out, Drums Settle": "吉他延音·鼓落定",
+};
+
+/** 注记 → {en, label}；payload 条目可能是对象（新后端）或字符串（旧后端） */
+function noteEntry(item) {
+    if (item && typeof item === "object") {
+        return { en: item.en, label: item.label || noteDisplay(item.en, item.cn) };
+    }
+    const en = String(item);
+    return { en, label: noteDisplay(en, NOTE_CN[en]) };
+}
+
+/** `[男声]Male Vocal`（与段落标签的 `[合唱]Chorus` 风格一致）；没有中文就只显示英文 */
+function noteDisplay(en, cn) {
+    return cn ? `[${cn}]${en}` : en;
+}
 
 let dataCache = null;
 let dataFetch = null;
@@ -57,6 +114,130 @@ function getTextWidget(node) {
     return (node?.widgets || []).find((w) => w.name === TEXT_WIDGET) || null;
 }
 
+/** 节点值：Nodes 2.0 有时把真实值放在 _state.value */
+function widgetText(w) {
+    const value = w?._state?.value ?? w?.value;
+    return value == null ? "" : String(value);
+}
+
+function nodeRoot(node) {
+    try {
+        if (node?.id != null) {
+            const dom = document.querySelector(`[data-node-id="${node.id}"]`);
+            if (dom) return dom;
+        }
+    } catch (_) { /* ignore */ }
+    return node?.htmlElements?.root ?? node?.element ?? null;
+}
+
+/** 找本节点里「活着的」歌词输入框（按值匹配，兜底取可见的那个） */
+function findTextarea(w, node) {
+    const root = nodeRoot(node);
+    if (root?.querySelectorAll) {
+        const list = Array.from(root.querySelectorAll("textarea"));
+        if (list.length === 1) return list[0];
+        if (list.length > 1) {
+            const text = widgetText(w);
+            const match = list.find((t) => String(t.value ?? "") === text);
+            if (match) return match;
+            const visible = list.find((t) => t.offsetParent !== null || t.clientHeight > 0);
+            return visible || list[0];
+        }
+    }
+    for (const el of [w?.element, w?.inputEl]) {
+        if (el?.tagName === "TEXTAREA" && el.isConnected) return el;
+    }
+    const cached = lastByNode.get(String(node?.id)) || lastByNode.get("__any__");
+    return cached?.isConnected ? cached : null;
+}
+
+function bindCursorTracking(w, node) {
+    const ta = findTextarea(w, node);
+    if (!ta || ta.__xbAceLyricsBound) return;
+    ta.__xbAceLyricsBound = true;
+    const record = () => {
+        // 只记「用户真的在输入框里」时的光标：程序化重渲染 / 焦点恢复也会改光标，不能采信
+        if (document.activeElement !== ta) return;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        node.__xbAceCaret = { start, end };
+        w._xbSelStart = start;
+        w._xbSelEnd = end;
+    };
+    // 只认「用户操作」：焦点恢复 / 程序化重渲染也会触发 focus/input，不能当作光标来源
+    for (const event of ["pointerdown", "mouseup", "keyup", "select"]) {
+        ta.addEventListener(event, record);
+    }
+}
+
+/** 当前文本 + 选区：用户点的光标优先（存在节点上），其次输入框当前光标，最后退到末尾 */
+function currentState(w, node, ta) {
+    const fromWidget = widgetText(w);
+    const text = (ta && ta.isConnected && typeof ta.value === "string") ? ta.value : fromWidget;
+    const caret = node && node.__xbAceCaret;
+    const raw = caret && typeof caret.start === "number" ? caret.start
+        : (typeof w._xbSelStart === "number" ? w._xbSelStart : null);
+    if (raw !== null) {
+        const start = Math.max(0, Math.min(raw, text.length));
+        const rawEnd = caret && typeof caret.end === "number"
+            ? caret.end
+            : (typeof w._xbSelEnd === "number" ? w._xbSelEnd : start);
+        const end = Math.max(start, Math.min(rawEnd, text.length));
+        return { text, start, end };
+    }
+    if (ta && document.activeElement === ta && typeof ta.selectionStart === "number") {
+        const start = ta.selectionStart;
+        const end = typeof ta.selectionEnd === "number" ? ta.selectionEnd : start;
+        return { text, start, end };
+    }
+    return { text, start: text.length, end: text.length };
+}
+
+/**
+ * 纯插入：和在输入框里粘贴一样 —— 文本落在光标处，光标停在新文本之后。
+ * 不聚焦、不派发 input（因此不会重渲染、不会滚到底、不会跳动），
+ * 只把新值同步给 widget 本身。
+ */
+function insertPlain(node, w, snippet) {
+    bindCursorTracking(w, node);
+    const ta = findTextarea(w, node);
+    const { text, start, end } = currentState(w, node, ta);
+    const next = text.slice(0, start) + snippet + text.slice(end);
+    const caret = start + snippet.length;
+
+    if (ta && ta.isConnected && typeof ta.setRangeText === "function" && ta.value === text) {
+        ta.setRangeText(snippet, start, end, "preserve");
+        try {
+            ta.setSelectionRange(caret, caret);
+        } catch (_) { /* ignore */ }
+    } else if (ta && ta.isConnected) {
+        ta.value = next;
+    }
+
+    try {
+        if (w) w.value = next;
+        if (w && w._state) w._state.value = next;
+    } catch (_) { /* ignore */ }
+
+    node.__xbAceCaret = { start: caret, end: caret };
+    w._xbSelStart = caret;
+    w._xbSelEnd = caret;
+    node.graph?.setDirtyCanvas?.(true, true);
+}
+
+/** 兼容旧调用：统一走纯插入 */
+function insertAtCursor(node, w, snippet) {
+    insertPlain(node, w, snippet);
+}
+
+function closePicker() {
+    document.getElementById(PICKER_ID)?.remove();
+    if (closePicker._esc) {
+        window.removeEventListener("keydown", closePicker._esc);
+        closePicker._esc = null;
+    }
+}
+
 // ── 偏好记忆 ─────────────────────────────────────────────
 function readNum(key, fallback) {
     try {
@@ -67,7 +248,7 @@ function readNum(key, fallback) {
     }
 }
 
-function writeNum(key, value) {
+function writePref(key, value) {
     try { localStorage.setItem(key, String(value)); } catch (_) { /* ignore */ }
 }
 
@@ -89,91 +270,7 @@ const prefs = {
     ui: Math.max(UI_MIN, Math.min(UI_MAX, readNum(LS_UI, 1))),
 };
 
-// ── 光标与写入 ───────────────────────────────────────────
-function findTextarea(w, node) {
-    for (const el of [w?.element, w?.inputEl]) {
-        if (!el) continue;
-        if (el.tagName === "TEXTAREA") return el;
-        if (typeof el.querySelector === "function") {
-            const found = el.querySelector("textarea") || el.querySelector("input[type='text']");
-            if (found) return found;
-        }
-    }
-    const root = node?.htmlElements?.root ?? node?.element ?? null;
-    if (root && typeof root.querySelector === "function") {
-        const found = root.querySelector("textarea");
-        if (found) return found;
-    }
-    if (lastTextarea && lastTextarea.isConnected
-        && (!w || String(lastTextarea.value) === String(w.value ?? ""))) {
-        return lastTextarea;
-    }
-    return null;
-}
-
-function bindCursorTracking(w, node) {
-    const ta = findTextarea(w, node);
-    if (!ta || ta.__xbAceLyricsBound) return;
-    ta.__xbAceLyricsBound = true;
-    const record = () => {
-        w._xbSelStart = ta.selectionStart;
-        w._xbSelEnd = ta.selectionEnd;
-    };
-    for (const event of ["focus", "click", "keyup", "mouseup", "input", "select"]) {
-        ta.addEventListener(event, record);
-    }
-}
-
-function resolveSelection(w, ta, text) {
-    if (ta && ta.value === text && typeof ta.selectionStart === "number") {
-        const end = typeof ta.selectionEnd === "number" ? ta.selectionEnd : ta.selectionStart;
-        return [ta.selectionStart, end];
-    }
-    if (typeof w._xbSelStart === "number") {
-        const end = typeof w._xbSelEnd === "number" ? w._xbSelEnd : w._xbSelStart;
-        return [w._xbSelStart, end];
-    }
-    return [text.length, text.length];
-}
-
-function writeText(node, w, text, caret, ta) {
-    setWidgetValue(w, text);
-    const area = ta || findTextarea(w, node);
-    if (area) {
-        area.value = text;
-        try {
-            area.focus();
-            area.setSelectionRange(caret, caret);
-        } catch (_) { /* ignore */ }
-        area.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    if (typeof w.callback === "function") {
-        try { w.callback(text); } catch (_) { /* ignore */ }
-    }
-    w._xbSelStart = caret;
-    w._xbSelEnd = caret;
-    node.graph?.setDirtyCanvas?.(true, true);
-}
-
-/** 在光标处原样插入一段文本（不自动换行） */
-function insertAtCursor(node, w, snippet) {
-    bindCursorTracking(w, node);
-    const text = String(w.value ?? "");
-    const ta = findTextarea(w, node);
-    const [start, end] = resolveSelection(w, ta, text);
-    const next = text.slice(0, start) + snippet + text.slice(end);
-    writeText(node, w, next, start + snippet.length, ta);
-}
-
-function closePicker() {
-    document.getElementById(PICKER_ID)?.remove();
-    if (closePicker._esc) {
-        window.removeEventListener("keydown", closePicker._esc);
-        closePicker._esc = null;
-    }
-}
-
-// ── 面板构建 ─────────────────────────────────────────────
+// ── 面板工具 ─────────────────────────────────────────────
 function el(tag, css, text) {
     const node = document.createElement(tag);
     if (css) node.style.cssText = css;
@@ -181,29 +278,48 @@ function el(tag, css, text) {
     return node;
 }
 
-function miniBtn(label, tip, css) {
-    const button = el("button", "padding:2px 7px;border:1px solid #555;border-radius:5px;"
-        + "background:#2a2a2e;color:#ddd;cursor:pointer;font-size:0.92em;line-height:1.3;"
-        + (css || ""), label);
+const MINI_CSS = "padding:2px 7px;border:1px solid #555;border-radius:5px;background:#2a2a2e;"
+    + "color:#ddd;cursor:pointer;font-size:0.92em;line-height:1.3;";
+
+function miniBtn(label, tip, extra) {
+    const button = el("button", MINI_CSS + (extra || ""), label);
     button.title = tip || "";
+    button.dataset.bg = "#2a2a2e";
     button.addEventListener("mouseenter", () => { button.style.background = "#3a3a40"; });
-    button.addEventListener("mouseleave", () => { button.style.background = "#2a2a2e"; });
+    button.addEventListener("mouseleave", () => {
+        button.style.background = button.dataset.on ? button.dataset.bg : "#2a2a2e";
+    });
     return button;
 }
 
+/** 内容按钮（标签 / 注记） */
 function chip(label, tip, handler, css) {
     const button = el("button", "padding:5px 7px;border:1px solid #3a5a3a;border-radius:6px;"
         + "background:#242428;color:#e2e2e2;cursor:pointer;font-size:0.95em;line-height:1.25;"
         + "text-align:left;white-space:normal;" + (css || ""), label);
     if (tip) button.title = tip;
+    button.dataset.bg = "#242428";
     button.addEventListener("mouseenter", () => {
         if (!button.dataset.on) button.style.background = "#34343c";
     });
     button.addEventListener("mouseleave", () => {
-        if (!button.dataset.on) button.style.background = "#242428";
+        button.style.background = button.dataset.on ? button.dataset.bg : "#242428";
     });
     button.addEventListener("click", handler);
     return button;
+}
+
+/** 模式按钮：选中 = 蓝色填充 + 纯白文字 */
+function paintModeButtons(refs) {
+    for (const [id, btn] of Object.entries(refs.modeButtons)) {
+        const on = id === prefs.mode;
+        btn.dataset.on = on ? "1" : "";
+        btn.dataset.bg = on ? "#2f6fd0" : "#2a2a2e";
+        btn.style.background = on ? "#2f6fd0" : "#2a2a2e";
+        btn.style.borderColor = on ? "#2f6fd0" : "#555";
+        btn.style.color = on ? "#ffffff" : "#ddd";
+        btn.style.fontWeight = on ? "600" : "400";
+    }
 }
 
 function applyPrefs(panel, refs) {
@@ -214,24 +330,17 @@ function applyPrefs(panel, refs) {
     if (refs?.fontVal) refs.fontVal.textContent = String(prefs.font);
     if (refs?.uiVal) refs.uiVal.textContent = Math.round(prefs.ui * 100) + "%";
     if (refs?.modeHint) refs.modeHint.textContent = (MODES.find((m) => m.id === prefs.mode) || MODES[0]).tip;
-    if (refs?.modeButtons) {
-        for (const [id, btn] of Object.entries(refs.modeButtons)) {
-            const on = id === prefs.mode;
-            btn.dataset.on = on ? "1" : "";
-            btn.style.background = on ? "#2c4a33" : "#242428";
-            btn.style.borderColor = on ? "#5aa06a" : "#555";
-            btn.style.color = on ? "#bfe8c6" : "#ddd";
-        }
-    }
+    if (refs?.modeButtons) paintModeButtons(refs);
 }
 
 function buildToolbar(panel, refs, rerender) {
     const row = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 6px;");
     for (const mode of MODES) {
-        const btn = miniBtn(mode.label, mode.tip, "padding:4px 9px;");
+        const btn = miniBtn(mode.label, mode.tip, "padding:5px 12px;border-radius:6px;");
         btn.addEventListener("click", () => {
             prefs.mode = mode.id;
-            writeNum(LS_MODE, mode.id);
+            writePref(LS_MODE, mode.id);
+            refs.selectedTag = null;
             applyPrefs(panel, refs);
             rerender();
         });
@@ -247,7 +356,7 @@ function buildToolbar(panel, refs, rerender) {
     const fontPlus = miniBtn("A+", "放大面板字号（Ctrl/⌘+滚轮 也可）");
     const stepFont = (delta) => {
         prefs.font = Math.max(FONT_MIN, Math.min(FONT_MAX, prefs.font + delta));
-        writeNum(LS_FONT, prefs.font);
+        writePref(LS_FONT, prefs.font);
         applyPrefs(panel, refs);
     };
     fontMinus.addEventListener("click", () => stepFont(-1));
@@ -259,7 +368,7 @@ function buildToolbar(panel, refs, rerender) {
     const uiPlus = miniBtn("+", "放大界面（Ctrl/⌘+滚轮 也可）");
     const stepUi = (delta) => {
         prefs.ui = Math.max(UI_MIN, Math.min(UI_MAX, Math.round((prefs.ui + delta) / UI_STEP) * UI_STEP));
-        writeNum(LS_UI, prefs.ui);
+        writePref(LS_UI, prefs.ui);
         applyPrefs(panel, refs);
     };
     uiMinus.addEventListener("click", () => stepUi(-UI_STEP));
@@ -290,29 +399,24 @@ function showPicker(node, w, data) {
     overlay.addEventListener("mousedown", (event) => { if (event.target === overlay) closePicker(); });
 
     const panel = el("div", "background:#1b1b1f;border:1px solid var(--xb-border);border-radius:10px;"
-        + "padding:14px;max-width:860px;width:92%;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.6);");
+        + "padding:14px;max-width:880px;width:92%;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.6);");
 
-    const title = el("div", "color:var(--xb-text);font-size:1.15em;font-weight:600;margin-bottom:2px;",
-        "添加段落标签 / 编曲注记");
-    panel.appendChild(title);
-    panel.appendChild(el("div", "color:#888;font-size:0.9em;margin-bottom:8px;",
+    panel.appendChild(el("div", "color:var(--xb-text);font-size:1.15em;font-weight:600;margin-bottom:2px;",
+        "添加段落标签 / 编曲注记"));
+    panel.appendChild(el("div", "color:#888;font-size:0.9em;margin-bottom:4px;",
         "官方语料 85% 的标签都带「 - 人声/编制」注记：注记是控制谁唱、哪里进鼓、独奏放哪最直接的手段。"));
+    panel.appendChild(el("div", "color:#d98f8f;font-size:0.9em;margin-bottom:8px;",
+        "插入位置 = 歌词框里的光标处（先在歌词框点好光标，再开面板）。按钮显示中文含义，插入的是英文。"));
 
     const refs = { modeButtons: {}, selectedTag: null };
     const body = el("div", "");
 
-    const tagSection = el("div", "margin-top:6px;");
-    const noteSection = el("div", "margin-top:10px;");
-
     const render = () => {
         body.textContent = "";
-        tagSection.textContent = "";
-        noteSection.textContent = "";
 
-        const tagMode = prefs.mode;
-        if (tagMode !== "note") {
-            tagSection.appendChild(el("div", "color:#9ad;font-size:0.95em;font-weight:600;"
-                + "margin:6px 0 6px;", "段落标签"));
+        if (prefs.mode !== "note") {
+            const box = el("div", "margin-top:6px;");
+            box.appendChild(el("div", "color:#9ad;font-size:0.95em;font-weight:600;margin:6px 0 6px;", "段落标签"));
             const grid = el("div", "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;");
             for (const item of data.section_tags || []) {
                 const label = String(item);
@@ -327,27 +431,32 @@ function showPicker(node, w, data) {
                     refs.selectedTag = tag;
                     render();
                 }, on ? "background:#2c4a33;border-color:#5aa06a;color:#c9f0d0;" : "");
-                if (on) btn.dataset.on = "1";
+                if (on) {
+                    btn.dataset.on = "1";
+                    btn.dataset.bg = "#2c4a33";
+                }
                 grid.appendChild(btn);
             }
-            tagSection.appendChild(grid);
-        }
-
-        if (prefs.mode === "tag_note") {
-            tagSection.appendChild(el("div", "color:#8f8f8f;font-size:0.9em;margin:6px 0 0;",
-                refs.selectedTag
-                    ? `已选 [${refs.selectedTag}] → 点下方注记合成 [${refs.selectedTag} - …]`
-                    : "先点一个标签选中，再点下方注记"));
+            box.appendChild(grid);
+            if (prefs.mode === "tag_note") {
+                box.appendChild(el("div", "color:#8f8f8f;font-size:0.9em;margin:6px 0 0;",
+                    refs.selectedTag
+                        ? `已选 [${refs.selectedTag}] → 点下方注记合成 [${refs.selectedTag} - …]`
+                        : "先点一个标签选中，再点下方注记"));
+            }
+            body.appendChild(box);
         }
 
         if (prefs.mode !== "tag") {
-            noteSection.appendChild(el("div", "color:#9ad;font-size:0.95em;font-weight:600;margin:6px 0 6px;",
+            const box = el("div", "margin-top:10px;");
+            box.appendChild(el("div", "color:#9ad;font-size:0.95em;font-weight:600;margin:6px 0 6px;",
                 "常用编曲注记（取自官方语料）"));
             for (const [group, items] of Object.entries(data.section_notes || {})) {
-                noteSection.appendChild(el("div", "color:#c9a0dc;font-size:0.9em;margin:6px 0 4px;", group));
-                const grid = el("div", "display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;");
-                for (const note of items) {
-                    grid.appendChild(chip(note, `插入 ${note}`, () => {
+                box.appendChild(el("div", "color:#c9a0dc;font-size:0.9em;margin:6px 0 4px;", group));
+                const grid = el("div", "display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;");
+                for (const item of items) {
+                    const { en, label } = noteEntry(item);
+                    grid.appendChild(chip(label, `插入 ${en}`, () => {
                         if (prefs.mode === "tag_note") {
                             const tag = refs.selectedTag;
                             if (!tag) {
@@ -355,26 +464,21 @@ function showPicker(node, w, data) {
                                 refs.modeHint.style.color = "#e0a96d";
                                 return;
                             }
-                            insertAtCursor(node, w, `[${tag} - ${note}]`);
+                            insertAtCursor(node, w, `[${tag} - ${en}]`);
                         } else {
-                            insertAtCursor(node, w, ` - ${note}`);
+                            insertAtCursor(node, w, ` - ${en}`);
                         }
                         closePicker();
                     }, "border-color:#4a4a6a;"));
                 }
-                noteSection.appendChild(grid);
+                box.appendChild(grid);
             }
+            body.appendChild(box);
         }
-
-        body.appendChild(tagSection);
-        body.appendChild(noteSection);
     };
 
-    panel.appendChild(body);
     buildToolbar(panel, refs, render);
-    // 工具栏在 body 之前：调整顺序，让标题/说明/工具栏在上，内容在下
-    const toolbar = panel.children[panel.children.length - 1];
-    panel.insertBefore(toolbar, body);
+    panel.appendChild(body);
 
     render();
     applyPrefs(panel, refs);
@@ -400,8 +504,16 @@ app.registerExtension({
             setTimeout(() => bindCursorTracking(widget, self), 300);
             setTimeout(() => bindCursorTracking(widget, self), 1500);
 
+            const origConfigure = self.onConfigure;
+            self.onConfigure = function () {
+                const value = origConfigure?.apply(this, arguments);
+                setTimeout(() => bindCursorTracking(getTextWidget(self), self), 300);
+                return value;
+            };
+
             const btn = self.addWidget("button", "➕ 添加段落标签 / 注记",
                 "打开面板：只插标签 / 标签+注记 / 只插注记；可调字号与界面大小", () => {
+                    bindCursorTracking(widget, self);
                     loadData().then((data) => showPicker(self, widget, data));
                 });
             if (btn?.options) btn.options.serialize = false;

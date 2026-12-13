@@ -150,6 +150,15 @@ class CaptionTests(unittest.TestCase):
         self.assertEqual(bpm, 124)
         self.assertIn("Pop Rock", caption)
 
+    def test_note_payload_has_chinese_labels(self):
+        payload = tags.section_notes_payload()
+        flat = [item for items in payload.values() for item in items]
+        self.assertEqual(len(flat), 52)
+        self.assertTrue(all(item["cn"] for item in flat))
+        first = payload["人声 / Vocal"][0]
+        self.assertEqual(first["label"], "[男声]Male Vocal")
+        self.assertEqual(tags.note_display("Full Band", "全编制"), "[全编制]Full Band")
+
     def test_display_labels_keep_official_value(self):
         self.assertEqual(tags.family_display("Pop"), "[流行] Pop")
         self.assertEqual(tags.style_display("Alternative Rock"), "[另类摇滚] Alternative Rock")

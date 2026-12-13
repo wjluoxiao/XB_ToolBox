@@ -47,7 +47,7 @@ async def yue2_recipes(request):
 async def ace_music_data(request):
     """ACE 提示词数据：前端「ACE 风格描述 / 歌词」联动用，与 libs/ace_music_tags.py 同一数据源"""
     from .libs.ace_music_tags import (
-        FAMILIES, RECIPES, SECTION_NOTES, SECTION_TAGS, STYLES_BY_FAMILY, style_display,
+        FAMILIES, RECIPES, SECTION_TAGS, STYLES_BY_FAMILY, section_notes_payload, style_display,
     )
     return web.json_response({
         "recipes": RECIPES,
@@ -57,7 +57,7 @@ async def ace_music_data(request):
             for family, styles in STYLES_BY_FAMILY.items()
         },
         "section_tags": list(SECTION_TAGS),
-        "section_notes": SECTION_NOTES,
+        "section_notes": section_notes_payload(),
     })
 
 

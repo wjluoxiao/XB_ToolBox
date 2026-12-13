@@ -457,3 +457,40 @@ JZL 导演台的 `bindDomWidgetMaxHeight` 本来就是缩放安全的，无需�
 | 神笔 | 327 | `460`（经典）/ `483`（2.0） | 同上 ✅ |
 
 （两档值差异是「经典 vs 2.0」正常的渲染差异，不是闪动。）
+
+## 十二、2026-12-13 复检（ComfyUI 0.48.0 / 前端 1.61.17）——`.lg-node-widgets` 变成 `display:contents`
+
+**现象**：四个「🖼️ 文生图提示词预设」系列节点下边缘出现一大片空白，且**高度拖不低**
+（实测 `size=[560,3955]`、`minN=3955`、容器 `height: calc(var(--node-height) - 3750px)`）。
+
+**根因**：新前端把 `.lg-node-widgets` 改成了 `display:contents` 的纯布局占位元素，
+它的 rect 变成 `height:0 / top:0`。`bindDomWidgetFill` 用
+`bottomChrome = 节点底 − 该元素底` 算「下方固定件高度」，于是 `bottomChrome ≈ 整个节点高度`，
+K 被算成 3750px ⇒ 「最小节点高 = 内容高 + K − 30」被顶到 3955，`onResize` 的下限也随之锁死。
+
+**修法**（`web/xb_compat.js:bindDomWidgetFill`）：
+1. 不再自算可用高度：新前端用 `layoutNodeBody()` 把节点高度分配给各 widget 行，
+   行高本身就是布局结果 ⇒ 容器 `height:100%` 填满自己那一行（同帧生效、0 延迟）；
+2. 「该行」用「从容器往上第一个 rect 高度 > 0 的祖先」定位（新增 `areaEl()`），
+   新旧结构都成立；
+3. 量自然高时连 `flex` 一起放开（只放 height 会被 `flex-basis:0` 继续拉伸 → 量不准）；
+4. 加合理性闸门（`bottomChrome ∈ [-2,400]`、`K ∈ [20,2000]`、`nat ∈ (20,3000)`），量偏了就本拍不写；
+5. 旧工作流一次性自愈：载入时高度 ≥2000 且最小高度正常 → 拉回新建默认高度（每节点一次）。
+
+**同类 bug 的排查方法（很有效）**：直接搜「依赖前端内部容器几何」的代码，而不是逐个打开节点看。
+
+| 搜索关键词 | 命中 | 结论 |
+| --- | --- | --- |
+| `lg-node-widgets` | 仅 `xb_compat.js`（已修） | 这就是本次 bug 的唯一现场 |
+| `closest(".lg-node")` + `clientHeight` 探针 | `bindNodes2BoxFill`、JZL `asset_manager.js` / `short_drama_creator.js` | 探针法算 K，实测仍正常 |
+| `--node-height` + `calc(` | `bindNodes2BoxFill`、`bindNodes2NodeFill`、神笔、外扩画板、JZL | 实测填充/缩放正常 |
+| `offsetTop` 累加取偏移 | `bindNodes2NodeFill`、`fast_toggle.js:chromeOf` | 布局像素，不受缩放影响 ✅ |
+
+> 结论：**只会命中原样的写法**（同一个 API）。同一类 bug 换一种写法（如探针法）搜不到，
+> 所以「搜到候选 → 必须逐个跑起来量一遍」才是完整流程。本次实测这些节点的
+> `节点底 − 容器底` 恒为 9~17px（footer），缩放自如，无空白。
+
+**验证记录**（8199）：四个预设节点 `670/540/630/940/836`，最小 `461/301/377/729/635`，
+容器底距节点底恒 12px；旧 bug 工作流（3955）载入后自愈为 670；
+`XB_ShenBi` / `XB_OutpaintBoard` / `XB_llamaPromptReverse` / `XB_DisableGroups` / `XB_DisableNodes`
+/ `JZL_MiniMaxAssetManager(+Mini/Max/Infinite/ShortDrama)` 全部无底部空白且可自由缩放。

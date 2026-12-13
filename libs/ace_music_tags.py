@@ -687,32 +687,62 @@ def section_tag_english(label: str) -> str:
 # 是控制"谁唱 / 哪里进鼓 / 独奏放哪"最直接的手段；官方 Checklist 也要求主段落带注记。
 SECTION_NOTES = {
     "人声 / Vocal": [
-        "Male Vocal", "Female Vocal", "Male & Female Vocals", "Male & Female Duet",
-        "Duet, Layered Harmonies", "Stacked Harmonies", "Layered Harmonies", "Gang Harmonies",
-        "Soft Female Vocal", "Soft Vocal", "Restrained Vocals", "Whispered Female Vocal",
-        "Ad-Libs", "Gospel Runs", "A cappella",
+        ("Male Vocal", "男声"), ("Female Vocal", "女声"), ("Male & Female Vocals", "男女声"),
+        ("Male & Female Duet", "男女对唱"), ("Duet, Layered Harmonies", "对唱·叠层和声"),
+        ("Stacked Harmonies", "叠层和声"), ("Layered Harmonies", "分层和声"),
+        ("Gang Harmonies", "群唱和声"), ("Soft Female Vocal", "柔美女声"),
+        ("Soft Vocal", "轻柔人声"), ("Restrained Vocals", "克制人声"),
+        ("Whispered Female Vocal", "耳语女声"), ("Ad-Libs", "即兴伴唱"),
+        ("Gospel Runs", "福音转音"), ("A cappella", "无伴奏清唱"),
     ],
     "编制 / Arrangement": [
-        "Full Band", "Full Band Enters", "Full Band, Stacked Harmonies", "Full Band, Layered Vocals",
-        "Layered Vocals", "Stripped Back, Piano and Vocal", "Stripped Back, Bass and Percussion",
-        "Half-Time, Clean Guitar, Soft Vocal", "Biggest Chorus, Full Groove, Ad-Libs",
-        "Softer", "Softened", "Build",
+        ("Full Band", "全编制"), ("Full Band Enters", "全编制进入"),
+        ("Full Band, Stacked Harmonies", "全编制·叠层和声"),
+        ("Full Band, Layered Vocals", "全编制·分层人声"),
+        ("Layered Vocals", "分层人声"),
+        ("Stripped Back, Piano and Vocal", "收窄·钢琴+人声"),
+        ("Stripped Back, Bass and Percussion", "收窄·贝斯+打击乐"),
+        ("Half-Time, Clean Guitar, Soft Vocal", "半速·清音吉他·轻柔人声"),
+        ("Biggest Chorus, Full Groove, Ad-Libs", "最强副歌·完整律动·即兴伴唱"),
+        ("Softer", "更柔"), ("Softened", "转柔"), ("Build", "推进"),
     ],
     "器乐 / Instrumental": [
-        "Guitar Riff", "Guitar Solo", "Extended Guitar Solo", "Soaring Lead Guitar, Full Band",
-        "Melodic Electric Lead, Driving Drums", "Saxophone Solo", "Piano & Strings",
-        "Synth Arpeggio", "Clean Arpeggiated Guitar", "Banjo & Fiddle", "Fiddle Melody",
-        "Staccato Strings, Synth Hook",
+        ("Guitar Riff", "吉他动机"), ("Guitar Solo", "吉他独奏"),
+        ("Extended Guitar Solo", "延长吉他独奏"),
+        ("Soaring Lead Guitar, Full Band", "高飞主音吉他·全编制"),
+        ("Melodic Electric Lead, Driving Drums", "旋律电吉他主音·推进鼓"),
+        ("Saxophone Solo", "萨克斯独奏"), ("Piano & Strings", "钢琴+弦乐"),
+        ("Synth Arpeggio", "合成器琶音"), ("Clean Arpeggiated Guitar", "清音琶音吉他"),
+        ("Banjo & Fiddle", "班卓+小提琴"), ("Fiddle Melody", "小提琴旋律"),
+        ("Staccato Strings, Synth Hook", "断奏弦乐·合成器钩子"),
     ],
     "过渡 / Transition": [
-        "Rising Strings, Snare Build", "Rising Synths, Snare Build", "Snare Build, Open Chords",
-        "Rising Guitars, Build", "Brass Accents, Build", "Call and Response", "Whistling", "with Choir",
+        ("Rising Strings, Snare Build", "上扬弦乐·军鼓推进"),
+        ("Rising Synths, Snare Build", "上扬合成器·军鼓推进"),
+        ("Snare Build, Open Chords", "军鼓推进·开放和弦"),
+        ("Rising Guitars, Build", "上扬吉他·推进"),
+        ("Brass Accents, Build", "铜管重音·推进"),
+        ("Call and Response", "呼应"), ("Whistling", "口哨"), ("with Choir", "加入合唱"),
     ],
     "收尾 / Ending": [
-        "Instrumental Fade Out", "Song Ends Abruptly", "Piano Fades Out",
-        "Beat Drops Out", "Guitars Ring Out, Drums Settle",
+        ("Instrumental Fade Out", "器乐淡出"), ("Song Ends Abruptly", "突然结束"),
+        ("Piano Fades Out", "钢琴淡出"), ("Beat Drops Out", "鼓点消失"),
+        ("Guitars Ring Out, Drums Settle", "吉他延音·鼓落定"),
     ],
 }
+
+
+def note_display(note: str, cn: str) -> str:
+    """`[男声]Male Vocal`（方括号只给用户看，插入时只用英文）。"""
+    return f"[{cn}]{note}"
+
+
+def section_notes_payload() -> dict:
+    """给前端的结构：{分组: [{en, cn, label}]}"""
+    return {
+        group: [{"en": en, "cn": cn, "label": note_display(en, cn)} for en, cn in items]
+        for group, items in SECTION_NOTES.items()
+    }
 
 # 需要检查"是否带编曲注记"的主段落前缀（官方 Checklist 的 main sections）
 MAIN_SECTION_PREFIXES = ("verse", "chorus", "pre-chorus", "post-chorus", "bridge")
