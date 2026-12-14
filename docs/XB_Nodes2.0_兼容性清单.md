@@ -498,3 +498,50 @@ K 被算成 3750px ⇒ 「最小节点高 = 内容高 + K − 30」被顶到 395
 容器底距节点底恒 12px；旧 bug 工作流（3955）载入后自愈为 670；
 `XB_ShenBi` / `XB_OutpaintBoard` / `XB_llamaPromptReverse` / `XB_DisableGroups` / `XB_DisableNodes`
 / `JZL_MiniMaxAssetManager(+Mini/Max/Infinite/ShortDrama)` 全部无底部空白且可自由缩放。
+
+## 十三、2026-12-15 复检（DOM 显示窗「大下巴」：显示框不贴节点下边缘）
+
+**现象**：`XB-BOX - 🖼️ 外补画板` / `XB-BOX - 🖌️ 神笔` 节点被拖高后，画布下面留一大块空白
+（显示框不跟着节点长高）；外补画板还额外多出一张官方图片预览（与我们的画布两张图并存）。
+
+**根因**（前端 1.61.17 `GraphView` 的 `rowSizing()` / `shouldExpand()`）：
+* DOM widget 那一行只有「**弹性行**」才会分到节点剩余高度：`computeLayoutSize()` 存在且
+  **没有** `computeSize()` / `options.getMinHeight`；
+* 一旦有 `computeSize`（`sizeDomWidget()` 会同时写 `computeSize` + `getMinHeight`），
+  这一行就被锁成固定 px（外补画板实测 160px）⇒ 节点拉高后剩余空间变成「大下巴」；
+* 另外前端会把「节点输出图」渲染成一块官方预览（`NodeContent` 的 `media`），
+  它也会占走节点剩余高度——神笔早就用 `hideOutputImages = true` 压掉了，外补画板没压。
+
+**修法**：
+1. `web/xb_outpaint_board.js`：预览窗只留 `computeLayoutSize`（删 `computeSize` / `getMinHeight` / `sizeDomWidget`），
+   并给节点打 `hideOutputImages = true`（`setup` + `onConfigure`）；
+2. `web/xb_compat.js:bindNodes2BoxFill` 改为 `height:100%` 填满自己所处的弹性行
+   （不再用 `calc(var(--node-height) − K)` 自算；K 算偏会留空白或盖住上面的行），
+   并加 `ResizeObserver` 让节点缩放时立即跟随。
+
+**实测**（8199，前端 1.61.17）：两节点的显示框底边距节点底恒 **12px**，节点 DOM 高 = `size + 30`，
+连采 12 拍尺寸不变；拖到 300 / 500 / 700 / 900 都跟随。截图无空白。
+
+**同类检查方法**：搜 `addDOMWidget` + `sizeDomWidget` / `computeSize`。
+`xb_audio_slicer(.v1/.v2/.v3)`、`xb_digital_human_single/dual`、`xb_label` 仍是固定高度面板（`sizeDomWidget`），
+节点拖高时同样会出现空白——它们是有意做成固定高的控制面板，如需「填满」应按同一规则改成只有 `computeLayoutSize`。
+
+### 13.1 追加（同日）：空白跑到「上面」+ 显示框盖住上面的行
+
+**现象**：神笔的按钮行被拉高，画布上方空出一大片；外补画板画布在节点变矮时反而撑出节点、盖住上面的参数行。
+
+**根因**（前端 1.61.17）：
+* 神笔的按钮行 (`xb_sb_actions`) 只有 `computeLayoutSize` → 被当成**弹性行**，节点剩余高度被它分走一半；
+* 容器与我们所在行之间还套了 `grid min-w-0 grid-cols-1` 壳，它的 `grid-template-rows` 是 `auto`
+  ⇒ 被画布（`<canvas>` 固有尺寸 = 上次 JS 写入的属性值）撑开，出现「尺寸卡住 / 越界盖住上面的行」。
+
+**修法**：
+1. `web/xb_shenbi.js`：按钮行改成固定高（删 `computeLayoutSize`，给 `computeSize` 返回 36px）；
+2. `web/xb_compat.js:bindNodes2BoxFill`：把容器到所在行之间所有 `display:grid` 的壳设成
+   `grid-template-rows: minmax(0px, 1fr)`（离开 2.0 模式时还原）——内容严格贴合行高，不再被 canvas 固有尺寸反推。
+
+**实测**（8199）：两节点 `box == row`、`底边距 12px`、`rootH = size + 30` 在 300/400/550/700/800 各档都成立，连采稳定。
+
+### 13.2 追加：禁用画布行的「调整高度」分隔条
+
+前端给每个「弹性行」渲染了 `growable-region-handle`（aria「调整 xxx 的高度」）。拖它会把该行钉成固定 px ⇒ 画布不再跟节点高度走（又出「大下巴」）。本包这两个节点只有这一个弹性行、剩余高度本就全给它，手柄没有价值 → `bindNodes2BoxFill` 里把它 `display:none`（离场还原）。

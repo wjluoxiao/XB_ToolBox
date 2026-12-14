@@ -925,7 +925,11 @@ function setupNode(node) {
                 getMinHeight: () => 36,
             });
             try { domActionWidget.options = domActionWidget.options || {}; domActionWidget.options.getMinHeight = () => 36; } catch (_) { /* ignore */ }
-            try { domActionWidget.computeLayoutSize = () => ({ minHeight: 36, maxHeight: undefined, minWidth: 0 }); } catch (_) { /* ignore */ }
+            // ⚠️ 按钮行必须是**固定高度**行：前端把「只有 computeLayoutSize」的行当弹性行，
+            //    节点剩余高度会分给它 ⇒ 按钮下方空出一大片（用户看到的「上面全空白」）。
+            //    有 computeSize 时前端按固定高度处理（measureWidget 先看 computeSize）。
+            try { delete domActionWidget.computeLayoutSize; } catch (_) { domActionWidget.computeLayoutSize = undefined; }
+            try { domActionWidget.computeSize = () => [Math.max(1, (node.size?.[0] || 400) - 16), 36]; } catch (_) { /* ignore */ }
         }
     } catch (err) {
         console.warn("[XB-BOX 神笔] 按钮排成一行失败（前端不支持 DOM 部件），回退为上下两个按钮", err);

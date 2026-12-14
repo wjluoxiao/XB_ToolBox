@@ -495,10 +495,12 @@ function watchNodes2Mount(apply) {
  * ============================================================
  * Nodes 2.0：让一个「面板显示框」始终填满节点剩余空间（随节点高度自由伸缩）
  * ============================================================
- * 与 installNodes2BoxResize（按指针位移改固定 px）不同，这里把框高绑到前端自带的
- * CSS 变量 `--node-height`（= 节点高度 + 固定余量），减去一次性标定出的 chrome：
- *   · 纯 CSS 跟随 ⇒ 拖大拖小都跟手，不会「只能变大不能变小」（写 px 会写回 node.size 自锁）；
- *   · 与 JZL 导演台/查看器同一套做法，多节点共用一个实现。
+ * 前端在 2.0 下会把节点剩余高度分给「弹性 widget 行」：
+ *   · 只给 computeLayoutSize（minHeight / maxHeight:undefined）→ 弹性行，拖大拖小都跟手；
+ *   · 给了 computeSize / options.getMinHeight → 被当成固定高度部件，行高锁死，
+ *     节点拖高后剩下的空白就是「大下巴」（显示框不贴节点下边缘）。
+ * 所以这里只需要 `height:100%` 填满自己那一行（与节点同帧变化、无反馈回路），
+ * 不再用 calc(--node-height − K) 自算高度（K 算偏会留空白或盖住上面的行）。
  *
  * @param {object} node LiteGraph 节点
  * @param {HTMLElement} box 要伸缩的显示框
@@ -508,45 +510,53 @@ function watchNodes2Mount(apply) {
 export function bindNodes2BoxFill(node, box, opts = {}) {
     if (!node || !box) return () => {};
     const MIN = Number(opts.min) || 120;
-    const PROBE = 3000;
     const orig = { height: box.style.height, maxHeight: box.style.maxHeight, minHeight: box.style.minHeight, flex: box.style.flex };
-    let K = 0, applied = false, timer = 0;
-
-    const rootEl = () => (box.closest ? box.closest(".lg-node") : null);
-    // chrome = 节点根部高度 − 显示框高度：用固定 3000px 撑开量，与框内内容无关
-    const calibrate = () => {
-        const root = rootEl();
-        if (!root) return false;
-        const keep = { max: box.style.maxHeight, min: box.style.minHeight, flex: box.style.flex, h: box.style.height };
+    let applied = false, timer = 0;
+    /** 容器与它所在行之间被前端套了几层网格/弹性壳：网格的行高默认是 `auto`（会被内容撑开），
+     *  撑开后容器就比行还高、盖住上面的行（表现为「上面一片空白」/「下面盖掉控件」）。
+     *  把中间的网格改成 `minmax(0, 1fr)`，内容就会严格贴合行高。 */
+    const gridOrigins = [];
+    // 前端给「弹性行」配了一个「调整高度」分隔条（growable-region-handle）：
+    // 拖它会把这一行钉成固定 px，画布就不再跟节点高度走（又会出「大下巴」）。
+    // 我们这里只有一个弹性行、剩余高度本来就全给它 → 用不到这个手柄，直接隐藏。
+    let hiddenHandle = null;
+    const hideRowHandle = (row) => {
         try {
-            box.style.maxHeight = "";
-            box.style.minHeight = "0px";
-            box.style.flex = "0 0 auto";
-            box.style.height = PROBE + "px";
-            const rh = root.clientHeight, bh = box.clientHeight;
-            if (!bh || rh <= bh) return false;
-            K = Math.max(40, Math.round(rh - bh));
-            return true;
-        } finally {
-            box.style.maxHeight = keep.max;
-            box.style.minHeight = keep.min;
-            box.style.flex = keep.flex;
-            box.style.height = keep.h;
+            if (!row || !row.querySelector) return;
+            const h = row.querySelector('[data-testid="growable-region-handle"]');
+            if (h && h.style.display !== "none") { h.style.display = "none"; hiddenHandle = h; }
+        } catch (_) { /* ignore */ }
+    };
+    const fitGridShells = () => {
+        let p = box.parentElement;
+        for (let i = 0; i < 6 && p; i++) {
+            if (p.hasAttribute && p.hasAttribute("data-widget-name")) break;
+            try {
+                const cs = getComputedStyle(p);
+                if (cs.display === "grid" && cs.gridTemplateRows !== "minmax(0px, 1fr)") {
+                    if (!p.__xbGtrTouched) {
+                        p.__xbGtrTouched = true;
+                        p.__xbGtrPrev = p.style.gridTemplateRows || "";
+                        gridOrigins.push(p);
+                    }
+                    p.style.gridTemplateRows = "minmax(0px, 1fr)";
+                }
+            } catch (_) { /* ignore */ }
+            p = p.parentElement;
         }
     };
     const apply = () => {
         const root = box.closest ? box.closest(".lg-node") : null;
         if (!root) { restore(); return; }
-        // `--node-height` 是 2.0 渲染器写在 .lg-node 上的；拿不到就不写 calc（否则回落兜底值 → 弹簧闪动）
-        let vh = "";
-        try { vh = getComputedStyle(root).getPropertyValue("--node-height").trim(); } catch (_) { /* ignore */ }
-        if (!vh) return;
-        if (!K && !calibrate()) return;
-        const h = `calc(var(--node-height) - ${K}px)`;
+        // 前端在 2.0 下会把节点剩余高度分给「弹性 widget 行」（只有 computeLayoutSize、没有 computeSize）：
+        // 容器 height:100% 就是该行高度 ⇒ 与节点同帧变化、没有反馈回路。
+        // 不再用 calc(--node-height − K) 自算高度：K 算偏会留「大下巴」或盖住上面的行。
+        fitGridShells();
+        hideRowHandle(box.closest ? box.closest("[data-widget-name]") : null);
         applied = true;
-        box.style.flex = "0 0 auto";
-        if (box.style.height !== h) box.style.height = h;
-        if (box.style.maxHeight !== h) box.style.maxHeight = h;
+        if (box.style.flex !== "0 0 auto") box.style.flex = "0 0 auto";
+        if (box.style.height !== "100%") box.style.height = "100%";
+        if (box.style.maxHeight !== "100%") box.style.maxHeight = "100%";
         if (box.style.minHeight !== MIN + "px") box.style.minHeight = MIN + "px";
     };
     const restore = () => {
@@ -558,6 +568,16 @@ export function bindNodes2BoxFill(node, box, opts = {}) {
             box.style.minHeight = orig.minHeight;
             box.style.flex = orig.flex;
         } catch (_) { /* ignore */ }
+        try { if (hiddenHandle) hiddenHandle.style.display = ""; } catch (_) { /* ignore */ }
+        hiddenHandle = null;
+        for (const p of gridOrigins) {
+            try {
+                p.style.gridTemplateRows = p.__xbGtrPrev || "";
+                delete p.__xbGtrPrev;
+                delete p.__xbGtrTouched;
+            } catch (_) { /* ignore */ }
+        }
+        gridOrigins.length = 0;
     };
     const tick = () => {
         try {
@@ -569,8 +589,18 @@ export function bindNodes2BoxFill(node, box, opts = {}) {
     timer = setInterval(tick, 1000);
     watchNodes2Mount(tick);   // 切 2.0 时在绘制前同步重算，避免一帧的"无上限"铺开
 
+    // 节点壳尺寸变化（拖拽 / 行显隐）→ 立即贴合，不等 1s 轮询
+    let ro = null;
+    try {
+        if (typeof ResizeObserver === "function") {
+            ro = new ResizeObserver(() => { try { tick(); } catch (_) { /* ignore */ } });
+            ro.observe(box.closest ? (box.closest(".lg-node") || box.parentElement || box) : box);
+        }
+    } catch (_) { ro = null; }
+
     const uninstall = () => {
         try { clearInterval(timer); } catch (_) { /* ignore */ }
+        if (ro) { try { ro.disconnect(); } catch (_) { /* ignore */ } ro = null; }
         XB_NODES2_APPLIERS.delete(tick);
         restore();
     };

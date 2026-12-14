@@ -359,6 +359,10 @@ function setup(node) {
     // 前端在「加载工作流」收尾会跑一段只增不减的尺寸修正（node.computeSize() 求和 DOM 部件的最小高度），
     // 不锁住的话每刷新一次页面节点就被顶高一次。锁成「就地返回当前尺寸」即可。
     try { lockNodeComputeSize(node); } catch (_) { /* ignore */ }
+    // 必须压掉官方图片预览窗（前端只认 hideOutputImages）：
+    // 否则「我们的画布 + 官方预览」两张图并存，且官方预览会占走节点剩余高度，
+    // 画布下方就空出一大块「大下巴」。
+    try { node.hideOutputImages = true; } catch (_) { /* ignore */ }
 
     const wLayout = findWidget(node, "layout");
     const wFill = findWidget(node, "fill_color");
@@ -474,25 +478,18 @@ function setup(node) {
         widget = node.addDOMWidget("xb_ob_preview", "preview", wrap, {
             serialize: false,
             hideOnZoom: false,
-            getMinHeight: () => PREVIEW_MIN,
         });
-        sizeDomWidget(node, widget, PREVIEW_MIN);
+        // ⚠️ Nodes 2.0：显示窗**只能**给 computeLayoutSize（弹性行）——
+        //    给了 computeSize / options.getMinHeight，前端会把这一行锁成固定 px，
+        //    节点拖高后剩下的空白就是「大下巴」（显示框不贴节点下边缘）。
+        try { delete widget.computeSize; } catch (_) { widget.computeSize = undefined; }
+        try { if (widget.options) delete widget.options.getMinHeight; } catch (_) { /* ignore */ }
+        try { widget.computeLayoutSize = () => ({ minHeight: PREVIEW_MIN, maxHeight: undefined, minWidth: 0 }); } catch (_) { /* ignore */ }
     } catch (err) {
         console.error("[XB-BOX 外补画板] 显示窗不可用：当前前端不支持 DOM 部件（addDOMWidget）", err);
     }
     if (widget) {
         try { bindNodes2BoxFill(node, wrap, { min: PREVIEW_MIN }); } catch (_) { /* ignore */ }
-        // 经典画布没有 CSS 跟随：按节点剩余空间给高度
-        // ⚠️ Nodes 2.0 下必须返回固定的最小高度：把节点自身高度算进内容高度会自我放大
-        //    （刷新页面 → 内容比节点高 → 前端把节点撑高 → 下次刷新再撑高），预览高度由 CSS 铺满负责。
-        try {
-            widget.computeSize = () => {
-                const w = Math.max(1, (node.size?.[0] || PREVIEW_DEFAULT_W) - 16);
-                if (isNodes2()) return [w, PREVIEW_MIN];
-                const avail = Math.max(1, (node.size?.[1] || 0) - 150);
-                return [w, Math.max(PREVIEW_MIN, avail)];
-            };
-        } catch (_) { /* ignore */ }
     }
     st.widget = widget;
 
@@ -1061,6 +1058,7 @@ app.registerExtension({
         const onConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function () {
             this.__xbConfigured = true;      // 尺寸来自工作流文件，不要再按内容“纠正”
+            try { this.hideOutputImages = true; } catch (_) { /* ignore */ }
             const r = onConfigure ? onConfigure.apply(this, arguments) : undefined;
             const node = this;
             setTimeout(() => {
