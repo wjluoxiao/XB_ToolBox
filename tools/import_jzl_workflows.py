@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把「机智罗的工作流」源目录同步进 jzl_workflows/data/。
+"""把「机智罗的工作流」源目录同步进 jzl_workflows/workflows/。
 
 用法::
 
@@ -12,12 +12,12 @@
 
 输出::
 
-    jzl_workflows/data/<slug>.json         工作流本体（slug 为 ASCII，如 qwen2511_01）
-    jzl_workflows/data/<slug>-1.webp       预览图
-    jzl_workflows/data/index.json          英文清单
-    jzl_workflows/data/index.zh.json       中文清单
+    jzl_workflows/workflows/<分类>/<slug>.json      工作流本体（slug 为 ASCII，如 qwen2511_01）
+    jzl_workflows/workflows/<分类>/<slug>-1.webp    预览图
+    jzl_workflows/workflows/index.json             英文清单
+    jzl_workflows/workflows/index.zh.json          中文清单
 
-脚本会先清空 data/ 里的旧 json/webp，再全量重建，所以是「覆盖式」同步。
+脚本会先清空 workflows/ 下各分类里的旧 json/webp，再全量重建，所以是「覆盖式」同步。
 """
 
 from __future__ import annotations
@@ -154,9 +154,9 @@ def main() -> int:
         only = [name.strip() for name in sys.argv[index + 1].split(",") if name.strip()]
 
     data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "jzl_workflows", "data")
+                            "jzl_workflows", "workflows")
     if not os.path.isdir(data_dir):
-        print(f"data dir not found: {data_dir}")
+        print(f"workflows dir not found: {data_dir}")
         return 2
 
     categories = [name for name in sorted(os.listdir(source))
@@ -268,26 +268,34 @@ def main() -> int:
         os.remove(tmp)
     else:
         # 源目录没给图时，沿用插件里现成的统一缩略图，避免清空后没有预览图
-        for name in sorted(os.listdir(data_dir)):
-            if name.lower().endswith("-1.webp"):
-                with open(os.path.join(data_dir, name), "rb") as handle:
-                    thumb_bytes = handle.read()
+        for root, _dirs, files in os.walk(data_dir):
+            for name in sorted(files):
+                if name.lower().endswith("-1.webp"):
+                    with open(os.path.join(root, name), "rb") as handle:
+                        thumb_bytes = handle.read()
+                    break
+            if thumb_bytes:
                 break
         if thumb_bytes:
             print("未找到界面图.png，沿用现有统一缩略图")
 
-    for name in os.listdir(data_dir):
-        if name.lower().endswith((".json", ".webp")) and not name.startswith("index"):
-            if incremental:
-                # 追加模式一律不动既有文件；增量模式只清掉「本次同步分类」的旧文件
-                if append:
-                    continue
-                slug = name.split("-")[0].split(".")[0]
-                owner = next((c for c, s in SLUGS.items() if slug.startswith(s + "_")), None)
-                if owner not in categories:
-                    continue
-            os.remove(os.path.join(data_dir, name))
-            skipped.append(name)
+    def category_dir(category: str) -> str:
+        return os.path.join(data_dir, category)
+
+    # 清理旧文件：全量同步清全部；--only 只清本次同步的分类目录；--append 一个都不清
+    if not append:
+        if incremental:
+            targets = [category_dir(category) for category in categories]
+        else:
+            targets = [os.path.join(data_dir, name) for name in os.listdir(data_dir)
+                       if os.path.isdir(os.path.join(data_dir, name))]
+        for folder in targets:
+            if not os.path.isdir(folder):
+                continue
+            for name in os.listdir(folder):
+                if name.lower().endswith((".json", ".webp")):
+                    os.remove(os.path.join(folder, name))
+                    skipped.append(f"{os.path.basename(folder)}/{name}")
 
     def build(locale: str, username: str):
         payload = []
@@ -355,10 +363,12 @@ def main() -> int:
         return merged
 
     for category, entries in groups:
+        folder = category_dir(category)
+        os.makedirs(folder, exist_ok=True)
         for entry in entries:
-            shutil.copyfile(entry["source"], os.path.join(data_dir, f"{entry['slug']}.json"))
+            shutil.copyfile(entry["source"], os.path.join(folder, f"{entry['slug']}.json"))
             if thumb_bytes:
-                with open(os.path.join(data_dir, f"{entry['slug']}-1.webp"), "wb") as handle:
+                with open(os.path.join(folder, f"{entry['slug']}-1.webp"), "wb") as handle:
                     handle.write(thumb_bytes)
 
     for locale, filename in (("en", "index.json"), ("zh", "index.zh.json")):

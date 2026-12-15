@@ -280,11 +280,13 @@ XB_ToolBox/
   jzl_workflows/
     __init__.py        registration entry (root __init__.py calls it)
     routes.py          routes: index / workflow / preview / icon+css / prompts
-    data/
+    workflows/
       index.json       English index
       index.zh.json    Chinese index (same shape as comfyui-workflow-templates)
-      anima_t2i_basic.json      the workflow itself
-      anima_t2i_basic-1.webp    preview image; a placeholder card is shown if missing
+      Anima/
+        anima_01.json            the workflow itself
+        anima_01-1.webp          preview image; a placeholder card is shown if missing
+      Ace-Music/ …     one folder per category (folder name = the index `title`)
     web/
       xb_workflow_gallery.css
       xb_icon_dark.png / xb_icon_light.png
@@ -292,8 +294,8 @@ XB_ToolBox/
     xb_workflow_gallery.js       panel script (must stay under web/ to be loaded)
 ```
 
-To add a workflow: drop the JSON into `jzl_workflows/data/` (ASCII file name), add an entry to
-both index files (`name` must match the file name), and put the preview next to it as
+To add a workflow: drop the JSON into `jzl_workflows/workflows/<category>/` (ASCII file name), add
+an entry to both index files (`name` must match the file name), and put the preview next to it as
 `<name>-1.webp`.
 
 Each card click opens a **fresh, independent copy** (new workflow id + an unused tab path), so your
@@ -320,10 +322,10 @@ python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # p
 
 The rightmost button in the tab row is **Developer mode**. With it on, open a bundled workflow,
 then press `Ctrl+S` (or click “Save to bundle” in the orange banner) to write the current canvas
-**straight back** over `jzl_workflows/data/<name>.json` — handy for tweaking bundled parameters.
+**straight back** over `jzl_workflows/workflows/<category>/<name>.json` — handy for tweaking bundled parameters.
 
 - The overwrite is **direct — no backup is kept**, so keep a local copy first if unsure
-- `POST /xb_toolbox/dev/save/<name>` only accepts workflows listed in the index; `index*.json` is read-only
+- `POST /xb_toolbox/dev/save/<category>/<name>.json` only accepts workflows listed in the index; `index*.json` is read-only
 - Writes go through a temp file + atomic replace, so a half-written file can't happen
 - Closing the panel exits the mode; if the panel auto-closed because you opened a card, the mode
   stays on so you can keep editing and saving

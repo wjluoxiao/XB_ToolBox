@@ -277,11 +277,13 @@ XB_ToolBox/
   jzl_workflows/
     __init__.py        注册入口（根 __init__.py 只调用它）
     routes.py          后端路由：清单 / 工作流 / 预览图 / 图标样式 / 提示词
-    data/
+    workflows/
       index.json       英文清单
       index.zh.json    中文清单（结构同官方 comfyui-workflow-templates）
-      anima_t2i_basic.json      工作流本身
-      anima_t2i_basic-1.webp    同名预览图，缺省时显示占位卡片
+      Anima/
+        anima_01.json            工作流本身
+        anima_01-1.webp          同名预览图，缺省时显示占位卡片
+      Ace-Music/ …     每个分类一个文件夹（文件夹名 = 清单里的 title）
     web/
       xb_workflow_gallery.css
       xb_icon_dark.png / xb_icon_light.png
@@ -289,8 +291,8 @@ XB_ToolBox/
     xb_workflow_gallery.js       面板脚本（必须在 web/ 下 ComfyUI 才会加载）
 ```
 
-新增工作流只要两步：把工作流 JSON 放进 `jzl_workflows/data/`（文件名用 ASCII），
-再在 `data/index.json`、`data/index.zh.json` 里各加一条条目（`name` 与 JSON 文件名一致）。
+新增工作流只要两步：把工作流 JSON 放进 `jzl_workflows/workflows/<分类>/`（文件名用 ASCII），
+再在 `workflows/index.json`、`workflows/index.zh.json` 里各加一条条目（`name` 与 JSON 文件名一致）。
 预览图放同目录，命名 `<name>-1.webp`。
 
 **每次点卡片打开的都是独立副本**（新工作流 id + 未被占用的标签页路径），
@@ -315,10 +317,10 @@ python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # �
 
 面板页签行最右边有个「开发者模式」按钮，点开后在面板里打开内置工作流，
 按 `Ctrl+S`（或点橙色横幅里的「保存到内置」）就能把当前画布**直接覆盖**回
-`jzl_workflows/data/<name>.json`，方便微调内置工作流的参数。
+`jzl_workflows/workflows/<分类>/<name>.json`，方便微调内置工作流的参数。
 
 - 覆盖是**直接写入、不保留备份**，改之前建议先在本地另存一份
-- 后端路由 `POST /xb_toolbox/dev/save/<name>` 只放行清单登记过的工作流，`index*.json` 不可写
+- 后端路由 `POST /xb_toolbox/dev/save/<分类>/<name>.json` 只放行清单登记过的工作流，`index*.json` 不可写
 - 写盘用临时文件 + 原子替换，避免写一半损坏
 - 关闭面板自动退出；若面板是因为点卡片才自动关闭的，模式会保留，方便继续编辑保存
 - 点横幅里的「退出开发者模式」可随时手动退出

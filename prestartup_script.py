@@ -27,6 +27,8 @@ NEED_CLEAN = [
 # 需要整目录删除的旧路径
 NEED_CLEAN_DIRS = [
     "xb_templates",
+    # 工作流数据改成按分类分文件夹后，旧的扁平目录
+    "jzl_workflows/data",
 ]
 
 for rel_path in NEED_CLEAN:

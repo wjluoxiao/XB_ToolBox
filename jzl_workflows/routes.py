@@ -1,12 +1,19 @@
 """XB_ToolBox — 「机智罗的工作流」模板数据服务
 =========================================================
-清单结构照抄官方 ``comfyui-workflow-templates`` 的 ``index.json`` / ``index.zh.json``：
-``[{moduleName, category, title, icon, type, templates: [...]}]``。
+目录结构::
+
+    jzl_workflows/workflows/
+        index.json / index.zh.json         清单（结构照抄官方 comfyui-workflow-templates）
+        <分类>/<name>.json                 工作流本体
+        <分类>/<name>-1.webp               预览图
+
+清单结构 ``[{moduleName, category, title, icon, type, templates: [...]}]``，
+``title`` 同时是分类文件夹名。
 
 前端「机智罗」侧栏面板只读这两个清单，按 ``category`` / ``title`` 分组渲染卡片，
-点击卡片再取 ``<name>.json`` 加载工作流，预览图按官方 ``<name>-1.webp`` 约定托管。
+点击卡片再取 ``<分类>/<name>.json`` 加载工作流，预览图按官方 ``<name>-1.webp`` 约定托管。
 
-安全：只放行清单里登记过的文件名，且解析后的路径必须仍在 ``xb_templates`` 目录内。
+安全：只放行清单里登记过的（分类, 文件名）组合，且解析后的路径必须仍在 ``workflows`` 目录内。
 """
 
 from __future__ import annotations
@@ -18,7 +25,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-ROOT = Path(__file__).resolve().parent / "data"
+ROOT = Path(__file__).resolve().parent / "workflows"
 
 # 面板静态资源（图标 / 样式）：由本模块单独托管，绕开 /extensions 的 24h 强缓存
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -54,6 +61,8 @@ PROMPT_IMAGE_SUBDIR = "preview"
 
 # 放行文件名只允许 ASCII 安全字符，天然排除 "/" 与 ".."
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+# 分类文件夹名（即清单里的 group title）：允许空格，但不允许路径分隔符
+_SAFE_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")
 
 
 def _read_manifest(name: str) -> list:
@@ -67,13 +76,17 @@ def _read_manifest(name: str) -> list:
     return data if isinstance(data, list) else []
 
 
-def _allowed_files() -> set[str]:
-    """清单登记过的文件名白名单（含两个 index 清单本身）。"""
-    allowed = set(MANIFESTS)
+def _allowed_files() -> dict[str, set[str]]:
+    """清单登记过的文件白名单：{分类文件夹: {文件名}}（工作流本体 + 预览图）。"""
+    allowed: dict[str, set[str]] = {}
     for manifest_name in MANIFESTS:
         for group in _read_manifest(manifest_name):
             if not isinstance(group, dict):
                 continue
+            folder = group.get("title")
+            if not isinstance(folder, str) or not _SAFE_DIR.match(folder):
+                continue
+            bucket = allowed.setdefault(folder, set())
             templates = group.get("templates")
             if not isinstance(templates, list):
                 continue
@@ -82,7 +95,7 @@ def _allowed_files() -> set[str]:
                     continue
                 name = tpl.get("name")
                 if isinstance(name, str) and _SAFE_NAME.match(name):
-                    allowed.add(f"{name}.json")
+                    bucket.add(f"{name}.json")
                 thumbnails = tpl.get("thumbnail")
                 if isinstance(thumbnails, list):
                     for thumb in thumbnails:
@@ -90,7 +103,7 @@ def _allowed_files() -> set[str]:
                             continue
                         base = thumb.replace("\\", "/").rsplit("/", 1)[-1]
                         if _SAFE_NAME.match(base):
-                            allowed.add(base)
+                            bucket.add(base)
     return allowed
 
 
@@ -153,11 +166,12 @@ def _prompt_image_files(locale: str) -> dict[str, Path]:
     return files
 
 
-def _save_template(name: str, payload: dict) -> int:
-    """把工作流写回 data/<name>（直接覆盖，不备份）。返回写入字节数。"""
-    target = (ROOT / name).resolve()
-    if target.parent != ROOT:
-        raise ValueError("path escapes data dir")
+def _save_template(folder: str, name: str, payload: dict) -> int:
+    """把工作流写回 workflows/<分类>/<name>（直接覆盖，不备份）。返回写入字节数。"""
+    base = (ROOT / folder).resolve()
+    target = (base / name).resolve()
+    if base.parent != ROOT.resolve() or target.parent != base:
+        raise ValueError("path escapes workflows dir")
 
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     tmp = target.with_name(target.name + ".tmp")
@@ -172,19 +186,37 @@ def register_routes():
     routes = PromptServer.instance.routes
 
     @routes.get("/xb_toolbox/templates/{filename}")
-    async def get_template_asset(request):
+    async def get_template_manifest(request):
+        """两个清单本身（index.json / index.zh.json）。"""
         filename = request.match_info.get("filename", "")
-        if not _SAFE_NAME.match(filename) or filename not in _allowed_files():
+        if filename not in MANIFESTS:
             raise web.HTTPNotFound()
 
         target = (ROOT / filename).resolve()
-        if target.parent != ROOT or not target.is_file():
+        if target.parent != ROOT.resolve() or not target.is_file():
             raise web.HTTPNotFound()
 
-        is_manifest = filename in MANIFESTS
         headers = {
-            # 清单必须实时反映磁盘改动，图片只做协商缓存
-            "Cache-Control": "no-store" if is_manifest else "no-cache",
+            # 清单必须实时反映磁盘改动
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        return web.FileResponse(target, headers=headers)
+
+    @routes.get("/xb_toolbox/templates/{folder}/{filename}")
+    async def get_template_asset(request):
+        folder = request.match_info.get("folder", "")
+        filename = request.match_info.get("filename", "")
+        if not _SAFE_NAME.match(filename) or filename not in _allowed_files().get(folder, ()):
+            raise web.HTTPNotFound()
+
+        base = (ROOT / folder).resolve()
+        target = (base / filename).resolve()
+        if base.parent != ROOT.resolve() or target.parent != base or not target.is_file():
+            raise web.HTTPNotFound()
+
+        headers = {
+            "Cache-Control": "no-cache",
             "X-Content-Type-Options": "nosniff",
         }
         return web.FileResponse(target, headers=headers)
@@ -233,19 +265,19 @@ def register_routes():
             headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
         )
 
-    @routes.post("/xb_toolbox/dev/save/{filename}")
+    @routes.post("/xb_toolbox/dev/save/{folder}/{filename}")
     async def save_template(request):
         """开发者模式：把面板里打开的工作流覆盖回内置文件。
 
-        只允许清单里登记过的 ``<name>.json``；清单本身（index*.json）不可写。
+        只允许清单里登记过的 ``<分类>/<name>.json``；清单本身（index*.json）不可写。
         直接覆盖（不备份），写盘用临时文件 + 原子替换，避免写一半损坏。
         """
+        folder = request.match_info.get("folder", "")
         filename = request.match_info.get("filename", "")
         if (
             not _SAFE_NAME.match(filename)
             or not filename.endswith(".json")
-            or filename in MANIFESTS
-            or filename not in _allowed_files()
+            or filename not in _allowed_files().get(folder, ())
         ):
             raise web.HTTPForbidden(text="template not writable")
 
@@ -257,11 +289,11 @@ def register_routes():
             raise web.HTTPBadRequest(text="not a workflow")
 
         try:
-            size = _save_template(filename, payload)
+            size = _save_template(folder, filename, payload)
         except (OSError, ValueError) as error:
             raise web.HTTPInternalServerError(text=str(error))
 
         return web.json_response(
-            {"ok": True, "file": filename, "size": size},
+            {"ok": True, "file": f"{folder}/{filename}", "size": size},
             headers={"Cache-Control": "no-store"},
         )

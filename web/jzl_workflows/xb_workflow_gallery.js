@@ -6,9 +6,10 @@
  *   点卡片在工作流新标签页打开，Esc / 点遮罩 / 关闭按钮收起。
  *   侧栏 tab 只当作按钮用：弹出面板后立刻把侧栏收起，避免出现窄侧栏界面。
  *
- * 数据：插件内 xb_templates/ 下的 index.json / index.zh.json
+ * 数据：插件内 jzl_workflows/workflows/ 下的 index.json / index.zh.json
  *   结构与官方 comfyui-workflow-templates 完全一致，按 category / title 分组。
- *   工作流本体与预览图由 xb_templates.py 托管，只放行清单登记过的文件。
+ *   工作流本体与预览图按 <分类>/<name>.json、<分类>/<name>-1.webp 存放，
+ *   由 routes.py 托管，只放行清单登记过的（分类, 文件名）。
  */
 
 import { app } from "../../../scripts/app.js";
@@ -37,13 +38,19 @@ const WORKFLOW_TYPES = ["image", "video", "music", "speech", "text"];
  *   title    展示用标题
  *   path     该副本在 ComfyUI 里的标签页路径（用于识别「当前激活的是不是它」）
  */
-const DEV = { enabled: false, slug: "", title: "", path: "" };
+const DEV = { enabled: false, folder: "", slug: "", title: "", path: "" };
 
 function devReset() {
     DEV.enabled = false;
+    DEV.folder = "";
     DEV.slug = "";
     DEV.title = "";
     DEV.path = "";
+}
+
+/** 工作流本体 / 预览图的地址：/xb_toolbox/templates/<分类>/<文件名> */
+function templateUrl(folder, file) {
+    return `${ASSET_BASE}${encodeURIComponent(folder)}/${encodeURIComponent(file)}`;
 }
 
 /** 取当前画布可写回的序列化状态：优先用前端自己的 changeTracker.activeState */
@@ -66,7 +73,7 @@ async function saveToBundle() {
     const state = currentWorkflowState();
     if (!state) throw new Error("no state");
     const response = await api.fetchApi(
-        `/xb_toolbox/dev/save/${encodeURIComponent(DEV.slug)}.json`,
+        `/xb_toolbox/dev/save/${encodeURIComponent(DEV.folder)}/${encodeURIComponent(DEV.slug)}.json`,
         {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -168,8 +175,8 @@ const STRINGS = {
                     title: "常见问题",
                     items: [
                         "更新插件后界面没变化：插件脚本有 24 小时浏览器缓存，按 <kbd>Ctrl</kbd>+<kbd>F5</kbd> 强制刷新。",
-                        "缩略图不显示：确认插件目录下 <code>jzl_workflows/data</code> 里有同名的 <code>&lt;name&gt;-1.webp</code>。",
-                        "想加自己的工作流：把 JSON 放进 <code>jzl_workflows/data</code>，再在 <code>index.json</code> 与 <code>index.zh.json</code> 各加一条，预览图命名 <code>&lt;name&gt;-1.webp</code>。",
+                        "缩略图不显示：确认插件目录下 <code>jzl_workflows/workflows/&lt;分类&gt;</code> 里有同名的 <code>&lt;name&gt;-1.webp</code>。",
+                        "想加自己的工作流：把 JSON 放进 <code>jzl_workflows/workflows/&lt;分类&gt;</code>，再在 <code>index.json</code> 与 <code>index.zh.json</code> 各加一条，预览图命名 <code>&lt;name&gt;-1.webp</code>。",
                         "工作流能打开但缺节点：多半是缺对应自定义节点或模型，控制台会列出缺失的节点类型。",
                     ],
                 },
@@ -269,8 +276,8 @@ const STRINGS = {
                     title: "FAQ",
                     items: [
                         "Interface unchanged after updating: extension scripts are cached for 24 hours — press <kbd>Ctrl</kbd>+<kbd>F5</kbd>.",
-                        "Missing thumbnails: make sure <code>&lt;name&gt;-1.webp</code> exists under <code>jzl_workflows/data</code>.",
-                        "Adding your own workflow: drop the JSON into <code>jzl_workflows/data</code>, add an entry to <code>index.json</code> and <code>index.zh.json</code>, and name the preview <code>&lt;name&gt;-1.webp</code>.",
+                        "Missing thumbnails: make sure <code>&lt;name&gt;-1.webp</code> exists under <code>jzl_workflows/workflows/&lt;category&gt;</code>.",
+                        "Adding your own workflow: drop the JSON into <code>jzl_workflows/workflows/&lt;category&gt;</code>, add an entry to <code>index.json</code> and <code>index.zh.json</code>, and name the preview <code>&lt;name&gt;-1.webp</code>.",
                         "Workflow opens but nodes are missing: a custom node pack or model is missing; the console lists the missing types.",
                     ],
                 },
@@ -428,6 +435,7 @@ function flatten(manifest) {
                 tags: Array.isArray(tpl.tags) ? tpl.tags.filter((tag) => typeof tag === "string") : [],
                 category,
                 subcategory,
+                folder: subcategory,
                 type: groupType,
                 thumbnail: thumbnail ? thumbnail.replace(/\\/g, "/").split("/").pop() : "",
             });
@@ -495,7 +503,7 @@ function uniqueTabName(workflowStore, base) {
 
 /** 打开清单里的一个工作流；返回是否新建了标签页 */
 async function openWorkflowItem(item) {
-    const response = await api.fetchApi(ASSET_BASE + item.name + ".json", { cache: "no-store" });
+    const response = await api.fetchApi(templateUrl(item.folder, item.name + ".json"), { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const graph = await response.json();
 
@@ -525,6 +533,7 @@ async function openWorkflowItem(item) {
 
     // 开发者模式下记住这份副本的来源，保存时回写它
     if (DEV.enabled) {
+        DEV.folder = item.folder;
         DEV.slug = item.name;
         DEV.title = item.title || item.name;
         DEV.path = created?.path || workflowStore?.activeWorkflow?.path || "";
@@ -542,7 +551,7 @@ function buildCard(item, onOpen) {
         const img = document.createElement("img");
         img.loading = "lazy";
         img.alt = item.title;
-        img.src = api.apiURL(ASSET_BASE + item.thumbnail);
+        img.src = api.apiURL(templateUrl(item.folder, item.thumbnail));
         img.addEventListener("error", () => {
             img.remove();
             thumb.classList.add("is-empty");

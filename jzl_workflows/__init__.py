@@ -5,7 +5,7 @@
     jzl_workflows/
       __init__.py   本文件：对外只暴露 register_routes()
       routes.py     后端路由（清单 / 工作流 / 预览图 / 图标与样式）
-      data/         index*.json 清单 + 工作流 JSON + 预览图
+      workflows/    index*.json 清单 + 每个分类一个文件夹（工作流 JSON + 预览图）
       web/          面板样式与深浅两套图标
 
 前端脚本只有 ``js/jzl_workflows/xb_workflow_gallery.js`` 留在 ``js/`` 下，
