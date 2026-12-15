@@ -64,7 +64,9 @@ class XB_AcePlan:
                 }),
                 "语言": (list(LANGUAGES.keys()), {
                     "default": "自动 / Auto",
-                    "tooltip": "人声语言码。自动 = 让模型从歌词判断；纯音乐由歌词是否为空决定（zxx）",
+                    "tooltip": "人声语言码。\n"
+                               "⚠️「自动」= 不写进计划；而官方 DIT 对带实词的歌词会把缺失的 language 当成 en\n"
+                               "（中文 / 日文 / 韩文等歌词，请在这里选对应语言，否则发音会按英文处理）",
                 }),
             }
         }

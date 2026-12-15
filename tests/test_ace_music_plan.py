@@ -49,11 +49,20 @@ class PlanBuildTests(unittest.TestCase):
         self.assertTrue(any("覆盖" in item for item in warnings))
         self.assertTrue(any("强制覆盖" in item for item in notes))
 
+    def test_plan_without_language_warns_about_en_fallback(self):
+        _notes, warnings = plan.check_plan_fields("bpm: 90\nkeyscale: C major")
+        self.assertTrue(any("language" in item and "en" in item for item in warnings))
+
+    def test_plan_with_language_does_not_warn(self):
+        _notes, warnings = plan.check_plan_fields("bpm: 90\nkeyscale: C major\nlanguage: zh")
+        self.assertFalse(any("language" in item for item in warnings))
+
 
 class LyricsCheckTests(unittest.TestCase):
-    def test_empty_lyrics_is_a_warning(self):
-        _notes, warnings = plan.check_lyrics_self("")
-        self.assertTrue(warnings)
+    def test_empty_lyrics_is_informational(self):
+        notes, warnings = plan.check_lyrics_self("")
+        self.assertFalse(warnings)
+        self.assertTrue(any("纯音乐" in item for item in notes))
 
     def test_missing_tags_is_a_warning(self):
         _notes, warnings = plan.check_lyrics_self("just a line\nanother line")
@@ -77,6 +86,14 @@ class LyricsCheckTests(unittest.TestCase):
         _notes, warnings = plan.check_lyrics_self(lyrics)
         self.assertFalse(any("主段落缺编曲注记" in item for item in warnings))
 
+    def test_plain_tags_only_is_informational_not_a_warning(self):
+        # 官方工作流自带的范例就是纯标签
+        lyrics = ("[Intro]\n(music box)\n\n[Verse 1]\none\n\n[Chorus]\ntwo\n\n"
+                  "[Verse 2]\nthree\n\n[Chorus]\ntwo")
+        notes, warnings = plan.check_lyrics_self(lyrics)
+        self.assertFalse(any("注记" in item for item in warnings))
+        self.assertTrue(any("纯标签" in item for item in notes))
+
     def test_budget_warns_past_4096(self):
         _notes, warnings = plan.check_budget("a" * 3000, "b" * 1200)
         self.assertTrue(any("4096" in item for item in warnings))
@@ -88,10 +105,15 @@ class LyricsCheckTests(unittest.TestCase):
 
 class PreflightReportTests(unittest.TestCase):
     def test_report_has_two_sections_and_status(self):
-        report, ok = plan.preflight_report("warm folk", "")
+        report, ok = plan.preflight_report("warm folk", "just a line\nanother line")
         self.assertIn("歌词 ⚠️ 有待改进：", report)
         self.assertIn("设定", report)
         self.assertFalse(ok)
+
+    def test_instrumental_input_reports_pass(self):
+        report, ok = plan.preflight_report("ambient instrumental, soft pads", "")
+        self.assertIn("✅ 通过验证", report)
+        self.assertTrue(ok)
 
     def test_clean_input_reports_pass(self):
         lyrics = ("[Verse 1 - Female Vocal, Acoustic Guitar]\nwalking down the road\n\n"

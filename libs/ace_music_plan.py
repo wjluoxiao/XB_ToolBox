@@ -222,7 +222,7 @@ def check_lyrics_self(lyrics: str) -> tuple:
     notes, warnings = [], []
     text = lyrics or ""
     if not text.strip():
-        warnings.append("歌词为空：会被当成纯音乐（[Instrumental]）；要唱就补上实词")
+        notes.append("歌词为空：官方会按纯音乐处理（[Instrumental]）；要唱请补上实词")
         return notes, warnings
 
     tags = extract_tags(text)
@@ -239,9 +239,14 @@ def check_lyrics_self(lyrics: str) -> tuple:
         main_tags = [tag for tag in tags
                      if tag.split(" - ", 1)[0].strip().lower().startswith(MAIN_SECTION_PREFIXES)]
         missing_notes = [tag for tag in main_tags if " - " not in tag]
-        if main_tags and len(missing_notes) >= 2:
-            warnings.append("主段落缺编曲注记：" + " ".join(f"[{tag}]" for tag in missing_notes[:4])
-                            + "。官方 Checklist 要求主段落带「 - 谁唱 / 什么编制」的短注记")
+        if main_tags and missing_notes:
+            if notes_count == 0:
+                # 官方工作流自带的范例也是纯标签 → 只提示，不当问题报
+                notes.append("主段落都是纯标签（官方模板范例同样如此）；想更精细控制谁唱 / 哪里进鼓，"
+                             "可加「 - 人声/编制」的短注记")
+            elif len(missing_notes) >= 2:
+                warnings.append("部分主段落缺编曲注记：" + " ".join(f"[{tag}]" for tag in missing_notes[:4])
+                                + "。同一个歌词里有的带了注记、有的没带，建议补齐或统一去掉")
         choruses = [tag for tag in tags if tag.lower().startswith(("chorus", "final chorus", "hook"))]
         verses = [tag for tag in tags if tag.lower().startswith("verse")]
         if len(choruses) == 1 and len(verses) >= 2:
@@ -340,6 +345,9 @@ def check_plan_fields(plan_text: str) -> tuple:
     if meta.get("language") not in (None, ""):
         if str(meta["language"]).strip().lower() not in VOCAL_LANGUAGES:
             warnings.append(f"语言码 {meta['language']!r} 不在官方词表里（会退化成英文）")
+    else:
+        warnings.append("计划里没写 language：歌词有实词时，官方 DIT 会直接按英文 en 处理"
+                        "（中文 / 日文等歌词请选对应语言）")
     if meta.get("caption"):
         warnings.append("计划里带了 caption：它会覆盖风格节点的 caption，确认是你要的")
     if meta.get("duration") not in (None, ""):
