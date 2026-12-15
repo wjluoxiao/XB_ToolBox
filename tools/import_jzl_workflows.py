@@ -32,6 +32,7 @@ from datetime import date
 from PIL import Image
 
 SLUGS = {
+    "Ace-Music": "acemusic",
     "Anima": "anima",
     "Boogu-image": "boogu",
     "Flux-2": "flux2",
@@ -52,6 +53,7 @@ SLUGS = {
 
 # 分类 → 面板「类型」：未登记的一律按图片处理
 CATEGORY_TYPES = {
+    "Ace-Music": "music",
     "MiniMax-H3": "video",
     "RelayVSR": "video",
     "MiniMax-Music": "music",

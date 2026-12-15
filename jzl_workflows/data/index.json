@@ -2,6 +2,30 @@
   {
     "moduleName": "jzl",
     "category": "JZL Workflows",
+    "title": "Ace-Music",
+    "icon": "icon-[lucide--image]",
+    "type": "music",
+    "templates": [
+      {
+        "name": "acemusic_01",
+        "date": "2026-12-16",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "acemusic_01-1.webp"
+        ],
+        "tags": [
+          "Ace-Music"
+        ],
+        "title": "Ace-Music-Flash Song Creation",
+        "description": "Ace-Music-Flash Song Creation",
+        "username": "JZL"
+      }
+    ]
+  },
+  {
+    "moduleName": "jzl",
+    "category": "JZL Workflows",
     "title": "Anima",
     "icon": "icon-[lucide--image]",
     "type": "image",

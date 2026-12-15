@@ -2,6 +2,30 @@
   {
     "moduleName": "jzl",
     "category": "机智罗的工作流",
+    "title": "Ace-Music",
+    "icon": "icon-[lucide--image]",
+    "type": "music",
+    "templates": [
+      {
+        "name": "acemusic_01",
+        "date": "2026-12-16",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "acemusic_01-1.webp"
+        ],
+        "tags": [
+          "Ace-Music"
+        ],
+        "title": "Ace-Music-Flash 歌曲创作",
+        "description": "Ace-Music-Flash 歌曲创作",
+        "username": "机智罗"
+      }
+    ]
+  },
+  {
+    "moduleName": "jzl",
+    "category": "机智罗的工作流",
     "title": "Anima",
     "icon": "icon-[lucide--image]",
     "type": "image",
