@@ -37,6 +37,31 @@ const MODES = [
 
 /** 节点 id → 最近一次聚焦的 textarea（点面板按钮时输入框会失焦） */
 const lastByNode = new Map();
+
+/**
+ * 节点 id → 用户最后一次把光标放在输入框里的位置 {start, end}。
+ * 用 document 级事件代理（而不是绑在 textarea 上）：Nodes 2.0 会重建整个 DOM，
+ * 绑在旧元素上的监听会失效 —— 这正是"又跑到末尾去"的根因。
+ */
+const caretByNode = new Map();
+
+function recordCaretFromElement(el) {
+    if (!el || el.tagName !== "TEXTAREA") return;
+    if (document.activeElement !== el) return;          // 只采信用户真在输入框里的光标
+    const holder = el.closest?.("[data-node-id]");
+    const id = holder?.getAttribute?.("data-node-id");
+    if (!id) return;
+    lastByNode.set(String(id), el);
+    caretByNode.set(String(id), { start: el.selectionStart, end: el.selectionEnd });
+}
+
+for (const type of ["pointerup", "mouseup", "keyup", "select"]) {
+    document.addEventListener(type, (event) => recordCaretFromElement(event.target), true);
+}
+document.addEventListener("selectionchange", () => {
+    const el = document.activeElement;
+    if (el && el.tagName === "TEXTAREA") recordCaretFromElement(el);
+});
 document.addEventListener("focusin", (event) => {
     const el = event.target;
     if (!el || el.tagName !== "TEXTAREA") return;
@@ -151,30 +176,18 @@ function findTextarea(w, node) {
     return cached?.isConnected ? cached : null;
 }
 
+/** 保留入口（兼容旧调用）：光标记录已改为 document 级事件代理，不需要绑元素 */
 function bindCursorTracking(w, node) {
     const ta = findTextarea(w, node);
-    if (!ta || ta.__xbAceLyricsBound) return;
-    ta.__xbAceLyricsBound = true;
-    const record = () => {
-        // 只记「用户真的在输入框里」时的光标：程序化重渲染 / 焦点恢复也会改光标，不能采信
-        if (document.activeElement !== ta) return;
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        node.__xbAceCaret = { start, end };
-        w._xbSelStart = start;
-        w._xbSelEnd = end;
-    };
-    // 只认「用户操作」：焦点恢复 / 程序化重渲染也会触发 focus/input，不能当作光标来源
-    for (const event of ["pointerdown", "mouseup", "keyup", "select"]) {
-        ta.addEventListener(event, record);
-    }
+    if (ta) lastByNode.set(String(node?.id ?? "__any__"), ta);
 }
 
-/** 当前文本 + 选区：用户点的光标优先（存在节点上），其次输入框当前光标，最后退到末尾 */
+/** 当前文本 + 选区：用户点的光标优先（按节点 id 记录），其次输入框当前光标，最后退到末尾 */
 function currentState(w, node, ta) {
     const fromWidget = widgetText(w);
     const text = (ta && ta.isConnected && typeof ta.value === "string") ? ta.value : fromWidget;
-    const caret = node && node.__xbAceCaret;
+    const id = String(node?.id ?? "");
+    const caret = caretByNode.get(id);
     const raw = caret && typeof caret.start === "number" ? caret.start
         : (typeof w._xbSelStart === "number" ? w._xbSelStart : null);
     if (raw !== null) {
@@ -220,6 +233,7 @@ function insertPlain(node, w, snippet) {
     } catch (_) { /* ignore */ }
 
     node.__xbAceCaret = { start: caret, end: caret };
+    caretByNode.set(String(node?.id ?? ""), { start: caret, end: caret });
     w._xbSelStart = caret;
     w._xbSelEnd = caret;
     node.graph?.setDirtyCanvas?.(true, true);
