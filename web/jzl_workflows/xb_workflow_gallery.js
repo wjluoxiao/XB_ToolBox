@@ -39,6 +39,40 @@ const WORKFLOW_TYPES = ["image", "video", "music", "speech", "text"];
  *   path     该副本在 ComfyUI 里的标签页路径（用于识别「当前激活的是不是它」）
  */
 const DEV = { enabled: false, folder: "", slug: "", title: "", path: "" };
+let BUNDLE_VERSION = null;
+/** 版本更新检测结果（后端读 GitHub 最新 release）：{ latest, hasUpdate, url } */
+let UPDATE_INFO = null;
+const RELEASES_PAGE = "https://github.com/wjluoxiao/XB_ToolBox/releases/latest";
+
+/** 侧栏 tab 上的小红点：检测到新版本时给 body 挂个 class，CSS 负责画点 */
+function applyUpdateBadge() {
+    const has = Boolean(UPDATE_INFO?.hasUpdate);
+    document.body.classList.toggle("xb-wf-update", has);
+    const tab = app.extensionManager?.sidebarTab?.sidebarTabs?.find((t) => t?.id === TAB_ID);
+    if (tab) {
+        const text = strings();
+        tab.tooltip = has
+            ? `${text.tooltip} · ${text.newVersion} v${UPDATE_INFO.latest}`
+            : text.tooltip;
+    }
+}
+
+async function fetchUpdateInfo() {
+    try {
+        const response = await api.fetchApi("/xb_toolbox/update", { cache: "no-store" });
+        const data = response.ok ? await response.json() : null;
+        if (data && typeof data === "object") {
+            UPDATE_INFO = {
+                checked: data.checked === true,
+                latest: typeof data.latest === "string" ? data.latest : "",
+                hasUpdate: data.hasUpdate === true,
+                url: typeof data.url === "string" && data.url ? data.url : RELEASES_PAGE,
+            };
+        }
+    } catch (_) { /* 离线 / 被墙：保持无更新状态 */ }
+    applyUpdateBadge();
+    return UPDATE_INFO;
+}
 
 function devReset() {
     DEV.enabled = false;
@@ -102,6 +136,9 @@ const STRINGS = {
         devHint: "开启后，从卡片打开内置工作流，按 Ctrl+S 或点「保存到内置」即可直接覆盖插件里的原始文件。关闭面板会自动退出。",
         devActiveHint: "保存将覆盖内置文件，请确认改动无误。",
         devNoTarget: "还没有打开内置工作流",
+        newVersion: "有新版本",
+        newVersionTip: "点击打开 GitHub 发布页更新",
+        versionTip: "XB_ToolBox 小白工具箱 版本",
         devTarget: "当前工作流",
         devSave: "保存到内置",
         devExit: "退出开发者模式",
@@ -203,6 +240,9 @@ const STRINGS = {
         devHint: "With this on, opening a bundled workflow lets you press Ctrl+S (or click “Save to bundle”) to overwrite the original file inside the plugin. Closing the panel exits the mode.",
         devActiveHint: "Saving overwrites the bundled file — double-check your changes.",
         devNoTarget: "No bundled workflow opened yet",
+        newVersion: "New version available",
+        newVersionTip: "Click to open the GitHub releases page",
+        versionTip: "XB_ToolBox version",
         devTarget: "Current workflow",
         devSave: "Save to bundle",
         devExit: "Exit developer mode",
@@ -664,6 +704,16 @@ class WorkflowModal {
         this.devBtn.addEventListener("click", () => this.toggleDevMode());
         tabs.append(this.devBtn);
 
+        // 版本号：开发者模式按钮后面，值从后端 /xb_toolbox/version 取
+        this.versionEl = el("span", "xb-wf-version", "");
+        this.versionEl.title = text.versionTip;
+        this.versionEl.addEventListener("click", () => {
+            if (!UPDATE_INFO?.hasUpdate) return;
+            window.open(UPDATE_INFO.url || RELEASES_PAGE, "_blank", "noopener");
+        });
+        tabs.append(this.versionEl);
+        this.loadVersion();
+
         this.searchInput = document.createElement("input");
         this.searchInput.type = "search";
         this.searchInput.className = "xb-wf-search-input";
@@ -726,12 +776,39 @@ class WorkflowModal {
         return main;
     }
 
+    /** 取插件版本号 + 更新检测结果，显示在页签行末尾；拿不到就保持空白 */
+    async loadVersion() {
+        if (BUNDLE_VERSION === null) {
+            try {
+                const response = await api.fetchApi("/xb_toolbox/version", { cache: "no-store" });
+                const data = response.ok ? await response.json() : null;
+                BUNDLE_VERSION = typeof data?.version === "string" ? data.version : "";
+            } catch (_) {
+                BUNDLE_VERSION = "";
+            }
+        }
+        if (UPDATE_INFO === null) await fetchUpdateInfo();
+        this.renderVersion();
+    }
+
+    renderVersion() {
+        if (!this.versionEl) return;
+        const text = strings();
+        const parts = [];
+        if (BUNDLE_VERSION) parts.push(`v${BUNDLE_VERSION}`);
+        if (UPDATE_INFO?.hasUpdate) parts.push(`${text.newVersion} v${UPDATE_INFO.latest}`);
+        this.versionEl.textContent = parts.join(" · ");
+        this.versionEl.classList.toggle("has-update", Boolean(UPDATE_INFO?.hasUpdate));
+        this.versionEl.title = UPDATE_INFO?.hasUpdate ? text.newVersionTip : text.versionTip;
+    }
+
     /** 开发者模式：开启/关闭，并刷新横幅与按钮状态 */
     toggleDevMode(force) {
         const text = strings();
         const next = typeof force === "boolean" ? force : !DEV.enabled;
         DEV.enabled = next;
         if (!next) {
+            DEV.folder = "";
             DEV.slug = "";
             DEV.title = "";
             DEV.path = "";
@@ -1491,5 +1568,6 @@ app.registerExtension({
         };
         manager.registerSidebarTab(tab);
         moveToEndLater(manager);
+        fetchUpdateInfo();
     },
 });

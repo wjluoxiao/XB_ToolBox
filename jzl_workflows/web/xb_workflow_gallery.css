@@ -512,6 +512,51 @@
     border-color: var(--p-primary-color, #3b82f6);
 }
 
+/* 页签行末尾的插件版本号 */
+.xb-wf-version {
+    margin-left: 2px;
+    align-self: center;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.6;
+    user-select: none;
+}
+
+.xb-wf-version:empty {
+    display: none;
+}
+
+.xb-wf-version.has-update {
+    opacity: 0.95;
+    color: #ff8a5b;
+    cursor: pointer;
+}
+
+.xb-wf-version.has-update:hover {
+    text-decoration: underline;
+}
+
+/* 有新版时，侧栏「机智罗」图标右上角画个小红点 */
+body.xb-wf-update .xb-gallery-icon {
+    position: relative;
+}
+
+body.xb-wf-update .xb-gallery-icon::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ef4444;
+    box-shadow: 0 0 0 2px var(--comfy-menu-bg, #1e1e1e);
+    pointer-events: none;
+}
+
 .xb-wf-devbtn.is-on {
     border-style: solid;
     border-color: #e59400;

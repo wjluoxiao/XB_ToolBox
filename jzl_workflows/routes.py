@@ -21,6 +21,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from aiohttp import web
@@ -44,6 +48,25 @@ PROMPT_DIRS = {
 # 清单文件名（英文 / 中文）
 MANIFESTS = ("index.json", "index.zh.json")
 
+# 插件版本号（从插件根目录的 pyproject.toml 读，避免另存一份写死）
+PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
+_VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
+
+# 版本更新检测：只在 ComfyUI 启动时静默问一次 GitHub，之后不再联网，结果缓存在内存里
+UPDATE_API = "https://api.github.com/repos/wjluoxiao/XB_ToolBox/releases/latest"
+LATEST_RELEASE_PAGE = "https://github.com/wjluoxiao/XB_ToolBox/releases/latest"
+UPDATE_PAGE = LATEST_RELEASE_PAGE
+UPDATE_UA = "XB_ToolBox-UpdateCheck"
+UPDATE_TIMEOUT = 6
+_UPDATE = {
+    "checked": False,
+    "latest": "",
+    "url": UPDATE_PAGE,
+    "error": "",
+    "checkedAt": 0.0,
+}
+_UPDATE_LOCK = threading.Lock()
+
 _PROMPT_PREFIX = re.compile(r"^\d+\s*[-_.]\s*")
 
 # 提示词分组（前端「全部类型」下拉用）：按标题关键词归类，中英文通用
@@ -63,6 +86,98 @@ PROMPT_IMAGE_SUBDIR = "preview"
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 # 分类文件夹名（即清单里的 group title）：允许空格，但不允许路径分隔符
 _SAFE_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")
+
+
+def _bundle_version() -> str:
+    """插件版本号：优先读 pyproject.toml，读不到就退回包元数据。"""
+    try:
+        match = _VERSION_LINE.search(PYPROJECT.read_text(encoding="utf-8"))
+        if match:
+            return match.group(1)
+    except OSError:
+        pass
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            return version("XB_ToolBox")
+        except PackageNotFoundError:
+            return ""
+    except Exception:
+        return ""
+
+
+def _version_tuple(text: str) -> tuple:
+    """把 "0.11.23" 这类版本串换成可比较的整数元组（遇到非数字就截断）。"""
+    parts = []
+    for chunk in re.split(r"[.\-+]", str(text).strip().lstrip("vV")):
+        if chunk.isdigit():
+            parts.append(int(chunk))
+        else:
+            break
+    return tuple(parts) or (0,)
+
+
+def _fetch_latest_release() -> tuple[str, str]:
+    """问一次最新版本，返回 (版本号, 发布页地址)。
+
+    优先用 releases/latest 的 302 跳转地址取 tag —— 未认证的 GitHub API 只有 60 次/小时，
+    很容易被限流；跳转地址不限流。拿不到再退回 API。
+    """
+    errors = []
+    try:
+        request = urllib.request.Request(LATEST_RELEASE_PAGE,
+                                         headers={"User-Agent": UPDATE_UA})
+        with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT) as response:
+            final_url = response.geturl()
+        match = re.search(r"/releases/tag/([^/?#]+)", final_url)
+        if match:
+            return urllib.parse.unquote(match.group(1)).lstrip("vV"), final_url
+        errors.append("no tag in redirect url")
+    except Exception as error:
+        errors.append(f"redirect: {error}")
+
+    try:
+        request = urllib.request.Request(UPDATE_API, headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": UPDATE_UA,
+        })
+        with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+        url = str(payload.get("html_url") or UPDATE_PAGE)
+        if tag:
+            return tag.lstrip("vV"), url
+        errors.append("api: no tag")
+    except Exception as error:
+        errors.append(f"api: {error}")
+    raise RuntimeError("; ".join(errors))
+
+
+def _check_update() -> None:
+    """联网检测一次；失败只记下错误，不影响面板其它功能。"""
+    try:
+        latest, url = _fetch_latest_release()
+        with _UPDATE_LOCK:
+            _UPDATE.update(latest=latest, url=url, error="", checked=True,
+                           checkedAt=time.time())
+    except Exception as error:  # 无网络 / 被墙 / GitHub 限流都会走到这里
+        with _UPDATE_LOCK:
+            _UPDATE.update(error=str(error)[:200], checked=True, checkedAt=time.time())
+
+
+def _start_update_check() -> None:
+    threading.Thread(target=_check_update, name="xb-update-check", daemon=True).start()
+
+
+def _update_state() -> dict:
+    with _UPDATE_LOCK:
+        state = dict(_UPDATE)
+    current = _bundle_version()
+    latest = state.get("latest", "")
+    state["current"] = current
+    state["hasUpdate"] = bool(latest) and _version_tuple(latest) > _version_tuple(current)
+    state["checkedAt"] = int(state.get("checkedAt") or 0)
+    return state
 
 
 def _read_manifest(name: str) -> list:
@@ -221,6 +336,22 @@ def register_routes():
         }
         return web.FileResponse(target, headers=headers)
 
+    @routes.get("/xb_toolbox/version")
+    async def get_version(request):
+        """面板页签行显示的插件版本号。"""
+        return web.json_response(
+            {"version": _bundle_version()},
+            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @routes.get("/xb_toolbox/update")
+    async def get_update(request):
+        """启动时那次检测的结果（只读缓存，不再联网）。"""
+        return web.json_response(
+            _update_state(),
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
     @routes.get("/xb_toolbox/assets/{name}")
     async def get_web_asset(request):
         """面板静态资源（图标 / 样式）单独托管。
@@ -297,3 +428,6 @@ def register_routes():
             {"ok": True, "file": f"{folder}/{filename}", "size": size},
             headers={"Cache-Control": "no-store"},
         )
+
+    # ComfyUI 启动时就在后台问一次 GitHub，结果由 /xb_toolbox/update 读取
+    _start_update_check()

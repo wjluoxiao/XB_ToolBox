@@ -318,6 +318,19 @@ python tools/import_jzl_workflows.py "Y:\ComfyUI_LX\workflows\0" --dry-run   # p
 > rest. To merely add a few new workflows, put just those files in the source folder and pass
 > `--append`: slug numbers follow the file-name prefix and existing entries are kept.
 
+#### 🔄 Update check
+
+The plugin version is shown right after the “Developer mode” button (read from `pyproject.toml`,
+never hard-coded). On ComfyUI startup the backend silently asks GitHub once for the latest release
+and never talks to the network again (it reads the tag from the `releases/latest` redirect,
+avoiding the rate-limited API):
+
+- When a newer release exists the label turns into `v0.11.23 · New version available v0.12.0`
+  and a small red dot appears on the “JZL” sidebar icon
+- Clicking the label opens the GitHub releases page — nothing is downloaded or overwritten for you
+- The result lives in memory only and `GET /xb_toolbox/update` just reads it; offline or blocked
+  networks are skipped silently
+
 #### 🛠 Developer mode
 
 The rightmost button in the tab row is **Developer mode**. With it on, open a bundled workflow,
