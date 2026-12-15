@@ -67,6 +67,7 @@ TERMS = [
     ("短剧创作", "Short Drama Creation"),
     ("人物替换", "Character Replacement"),
     ("视频全能编辑", "All-in-One Video Edit"),
+    ("官方示例", "Official Example"),
     ("歌曲创作（单人）", "Song Creation (Solo)"),
     ("歌曲创作（双人）", "Song Creation (Duet)"),
     ("歌曲创作", "Song Creation"),
@@ -184,6 +185,24 @@ def main() -> int:
             break
 
     today = date.today().isoformat()
+
+    # 追加模式：先读出既有清单，用来按标题复用 slug、给无编号文件分配后续序号
+    existing_by_title = {}   # 标题 → slug
+    existing_numbers = {}    # slug 前缀 → 已占用的最大序号
+    if append:
+        try:
+            for group in json.loads(open(os.path.join(data_dir, "index.zh.json"),
+                                         encoding="utf-8").read()):
+                for tpl in group.get("templates", []):
+                    name = tpl.get("name", "")
+                    existing_by_title.setdefault(tpl.get("title"), name)
+                    match = re.match(r"^(.*?)_(\d+)$", name)
+                    if match:
+                        base, num = match.group(1), int(match.group(2))
+                        existing_numbers[base] = max(existing_numbers.get(base, 0), num)
+        except (OSError, ValueError):
+            pass
+
     groups = []           # [(category, [entry, ...])]
     copied, skipped = [], []
     unresolved = []
@@ -197,12 +216,18 @@ def main() -> int:
         for index, filename in enumerate(files, start=1):
             stem = os.path.splitext(filename)[0]
             if append:
-                # 追加模式：slug 序号沿用文件名里的编号，避免与已内置的 01..N 冲突
+                # 追加模式：slug 序号沿用文件名里的编号；无编号的文件若标题已存在就复用
+                # 原 slug（保证重复运行结果稳定），否则接着最大序号往后排
                 match = re.match(r"^(\d+)", stem)
-                number = int(match.group(1)) if match else index
+                if match:
+                    slug = f"{slug_base}_{int(match.group(1)):02d}"
+                elif display_title(stem) in existing_by_title:
+                    slug = existing_by_title[display_title(stem)]
+                else:
+                    existing_numbers[slug_base] = existing_numbers.get(slug_base, 0) + 1
+                    slug = f"{slug_base}_{existing_numbers[slug_base]:02d}"
             else:
-                number = index
-            slug = f"{slug_base}_{number:02d}"
+                slug = f"{slug_base}_{index:02d}"
             en = english_title(stem)
             if CJK.search(en):
                 unresolved.append((filename, en))

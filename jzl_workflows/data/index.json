@@ -20,6 +20,21 @@
         "title": "Ace-Music-Flash Song Creation",
         "description": "Ace-Music-Flash Song Creation",
         "username": "JZL"
+      },
+      {
+        "name": "acemusic_02",
+        "date": "2026-12-16",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "acemusic_02-1.webp"
+        ],
+        "tags": [
+          "Ace-Music"
+        ],
+        "title": "Ace-Music-Flash Official Example",
+        "description": "Ace-Music-Flash Official Example",
+        "username": "JZL"
       }
     ]
   },

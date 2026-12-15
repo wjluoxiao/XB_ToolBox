@@ -20,6 +20,21 @@
         "title": "Ace-Music-Flash 歌曲创作",
         "description": "Ace-Music-Flash 歌曲创作",
         "username": "机智罗"
+      },
+      {
+        "name": "acemusic_02",
+        "date": "2026-12-16",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "acemusic_02-1.webp"
+        ],
+        "tags": [
+          "Ace-Music"
+        ],
+        "title": "Ace-Music-Flash 官方示例",
+        "description": "Ace-Music-Flash 官方示例",
+        "username": "机智罗"
       }
     ]
   },

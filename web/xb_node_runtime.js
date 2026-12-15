@@ -261,23 +261,42 @@ const CHIP_CSS = [
     "position:absolute",
     "left:2px",
     "bottom:100%",
-    "margin-bottom:3px",
-    "height:16px",
+    "margin-bottom:4px",
+    "height:20px",
+    "box-sizing:border-box",
     "display:flex",
     "align-items:center",
-    "padding:0 6px",
-    "border-radius:5px",
-    "font-size:11px",
-    "line-height:1",
+    "padding:0 8px",
+    "border-radius:6px",
+    "font-size:12px",
+    "line-height:16px",
     "white-space:nowrap",
     "color:#e6e6e6",
-    "background:rgba(58,58,58,.95)",
-    "border:1px solid rgba(255,255,255,.12)",
+    "background:#313235",
     "pointer-events:none",
     "z-index:20",
 ].join(";");
 
 const ID_CHIP_CSS = CHIP_CSS.replace("left:2px", "right:2px");
+
+/** 新版前端节点自带一行徽标（如「XB_ToolBox」），编号挂在它后面，名称在前、编号在后 */
+const BADGE_ROW_SELECTOR = '[data-testid="node-badges"]';
+
+const ID_CHIP_DOCKED_CSS = [
+    "position:static",
+    "height:20px",
+    "box-sizing:border-box",
+    "display:flex",
+    "align-items:center",
+    "padding:0 8px",
+    "border-radius:6px",
+    "font-size:12px",
+    "line-height:16px",
+    "white-space:nowrap",
+    "color:#9ad7ff",
+    "background:#313235",
+    "pointer-events:none",
+].join(";");
 
 
 /**
@@ -304,6 +323,39 @@ function syncChip(root, attr, side, text, title, color, node) {
     root.appendChild(chip);
 }
 
+/**
+ * 编号胶囊：节点自带徽标行（名称）时挂进去当同一行的最后一项，否则退回右上角悬浮
+ */
+function syncIdChip(node) {
+    const root = domRoot(node);
+    if (!root) return;
+    const text = idLabelFor(node);
+    const existing = root.querySelector(`[${ID_CHIP_ATTR}]`);
+    if (!text) {
+        existing?.remove();
+        return;
+    }
+    const row = root.querySelector(BADGE_ROW_SELECTOR);
+    if (existing) {
+        if (existing.textContent !== text) existing.textContent = text;
+        const docked = existing.parentElement === row;
+        if (docked || (!row && existing.parentElement === root)) return;
+        existing.remove();
+    }
+    const chip = document.createElement("div");
+    chip.setAttribute(ID_CHIP_ATTR, "1");
+    if (node?.id != null) chip.setAttribute("data-node-id", String(node.id));
+    chip.title = "节点编号";
+    chip.textContent = text;
+    if (row) {
+        chip.style.cssText = ID_CHIP_DOCKED_CSS;
+        row.appendChild(chip);
+    } else {
+        chip.style.cssText = ID_CHIP_CSS;
+        root.appendChild(chip);
+    }
+}
+
 /** Nodes 2.0：一次同步「耗时（左上）」和「编号（右上）」两个胶囊 */
 function updateBadges(node) {
     const root = domRoot(node);
@@ -313,8 +365,7 @@ function updateBadges(node) {
             enabled ? labelFor(node) : "", "本节点耗时", "#e6e6e6", node);
     } catch (_) { /* ignore */ }
     try {
-        syncChip(root, ID_CHIP_ATTR, "right",
-            idLabelFor(node), "节点编号", "#9ad7ff", node);
+        syncIdChip(node);
     } catch (_) { /* ignore */ }
 }
 
