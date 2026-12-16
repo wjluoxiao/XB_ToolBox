@@ -1225,5 +1225,122 @@
           "name": "info"
         }
       }
+    },
+  "XB_AudioSpectrumPro": {
+    "display_name": "XB-BOX - 🎵 Audio Spectrum (Multi-mode)",
+    "description": "Renders an audio track into a dynamic spectrum image sequence (IMAGE batch) and passes the audio and FPS through unchanged, ready for video combining. 2 spectrum families with 4 modes (ring outward / inward, horizontal / mirrored bars); bar heights are normalized to each band's own peak percentage (with a 1% global-peak floor) using a fast-rise / smooth-decay envelope; log scale uses a long window for low-frequency resolution and a short window for high-frequency timing, linear covers 20Hz-12kHz; supports stereo split, color presets, glow, bass pulse and particles.",
+    "inputs": {
+      "audio": {
+        "name": "Audio",
+        "tooltip": "Input audio (waveform + sample_rate); frame count follows the audio duration"
+      },
+      "spectrum_type": {
+        "name": "Spectrum Type",
+        "tooltip": "Spectrum family: Ring / Bars; filters the options in Mode"
+      },
+      "mode": {
+        "name": "Mode",
+        "tooltip": "Render mode (linked to Spectrum Type)"
+      },
+      "color_style": {
+        "name": "Color Style",
+        "tooltip": "Color preset; choose custom to use the three color fields below"
+      },
+      "frequency_scale": {
+        "name": "Frequency Scale",
+        "tooltip": "Log: 40Hz+, long-window low bands; Linear: 20Hz-12kHz so the upper bars stay active"
+      },
+      "channel_mode": {
+        "name": "Channel Mode",
+        "tooltip": "Stereo handling: mix / left / right / split (left & right each take half the frame)"
+      },
+      "width": {
+        "name": "Width",
+        "tooltip": "Output image width (default 512 to limit memory)"
+      },
+      "height": {
+        "name": "Height",
+        "tooltip": "Output image height (default 512 to limit memory)"
+      },
+      "fps": {
+        "name": "FPS",
+        "tooltip": "Output frame rate; also sets the analysis window per frame"
+      },
+      "num_bars": {
+        "name": "Bars",
+        "tooltip": "Number of spectrum bars (48-80 gives more natural detail in log mode)"
+      },
+      "base_radius_ratio": {
+        "name": "Base Radius Ratio",
+        "tooltip": "Base radius for ring modes (ratio of the short side; reserves canvas space for the spectrum)"
+      },
+      "max_bar_ratio": {
+        "name": "Max Bar Ratio",
+        "tooltip": "Maximum bar length for ring modes (ratio of the short side, clamped inside the canvas)"
+      },
+      "line_width": {
+        "name": "Line Width",
+        "tooltip": "Base stroke width (ring modes only; hidden for bars which use slot width)"
+      },
+      "color_start": {
+        "name": "Start Color",
+        "tooltip": "Start color (used when Color Style is custom)"
+      },
+      "color_end": {
+        "name": "End Color",
+        "tooltip": "End color (used when Color Style is custom)"
+      },
+      "bg_color": {
+        "name": "Background",
+        "tooltip": "Background color (used when Color Style is custom)"
+      },
+      "transparent_bg": {
+        "name": "Transparent BG",
+        "tooltip": "Transparent background: outputs 4-channel RGBA for video overlay"
+      },
+      "glow_radius": {
+        "name": "Glow Radius",
+        "tooltip": "Glow blur radius, 0 disables glow"
+      },
+      "glow_strength": {
+        "name": "Glow Strength",
+        "tooltip": "Glow strength; values above 1 stack multiple glow layers"
+      },
+      "bass_pulse": {
+        "name": "Bass Pulse",
+        "tooltip": "How strongly low-frequency energy scales the whole graphic"
+      },
+      "band_reactive_color": {
+        "name": "Band Reactive Color",
+        "tooltip": "Dynamically tint colors from low/mid/high frequency energy"
+      },
+      "attack": {
+        "name": "Attack",
+        "tooltip": "How fast bars rise: higher is snappier (1.0 = instant, 0.85 reaches 85% in one frame)"
+      },
+      "decay": {
+        "name": "Decay",
+        "tooltip": "How much each bar keeps per frame while falling: lower falls faster and feels punchier (0.78 drops 22% per frame)"
+      },
+      "gain": {
+        "name": "Gain",
+        "tooltip": "Spectrum gain (affects dynamic compression; bar heights are finally normalized per band peak)"
+      },
+      "enable_particles": {
+        "name": "Particles",
+        "tooltip": "Particle FX: scattered inside/outside the ring for ring modes; drifting upward over the bars for bar modes"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "image"
+      },
+      "1": {
+        "name": "audio"
+      },
+      "2": {
+        "name": "fps"
+      }
     }
+  }
 }

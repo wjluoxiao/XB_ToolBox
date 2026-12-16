@@ -128,6 +128,7 @@ try:
 
     from .nodes.core.nodes_label import XB_CanvasLabel
     from .nodes.audio.nodes_audio_slicer import XB_AudioSlicer, XB_AudioSlicerV1, XB_AudioSlicerV2, XB_AudioSlicerV3
+    from .nodes.audio.nodes_audio_spectrum import XB_AudioSpectrumPro
     from .nodes.video.nodes_digital_human import XB_DigitalHumanParams_Single, XB_DigitalHumanParams_Dual
     from .nodes.llm.nodes_model_loader_gguf import XB_ModelLoaderV1_GGUF, XB_ModelLoaderV2_GGUF, XB_ModelLoaderV3_GGUF
     from .nodes.core.nodes_status_switch import XB_NodeStatusSwitch
@@ -400,6 +401,7 @@ try:
         "XB_AudioSlicerV1": XB_AudioSlicerV1,
         "XB_AudioSlicerV2": XB_AudioSlicerV2,
         "XB_AudioSlicerV3": XB_AudioSlicerV3,
+        "XB_AudioSpectrumPro": XB_AudioSpectrumPro,
         "XB_DigitalHumanParams_Single": XB_DigitalHumanParams_Single,
         "XB_DigitalHumanParams_Dual": XB_DigitalHumanParams_Dual,
         "XB_ModelLoaderV1_GGUF": XB_ModelLoaderV1_GGUF,
@@ -610,6 +612,7 @@ try:
         "XB_AudioSlicerV1": "XB-BOX - 🎵 音频切片V1（单人）",
         "XB_AudioSlicerV2": "XB-BOX - 🎵 音频切片V2（双人）",
         "XB_AudioSlicerV3": "XB-BOX - 🎵 音频切片V3（高级）",
+        "XB_AudioSpectrumPro": "XB-BOX - 🎵 音频频谱（多模式）",
         "XB_DigitalHumanParams_Single": "XB-BOX - 🤖 数字人参数调节（单人）",
         "XB_DigitalHumanParams_Dual": "XB-BOX - 🤖 数字人参数调节（双人）",
         "XB_ModelLoaderV1_GGUF": "XB-BOX - 📦 模型加载大全V1 (GGUF)",
