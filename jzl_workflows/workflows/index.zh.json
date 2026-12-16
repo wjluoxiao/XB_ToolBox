@@ -1277,6 +1277,45 @@
   {
     "moduleName": "jzl",
     "category": "机智罗的工作流",
+    "title": "SenseNova U1.6",
+    "icon": "icon-[lucide--image]",
+    "type": "image",
+    "templates": [
+      {
+        "name": "sensenova_01",
+        "date": "2026-12-17",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "sensenova_01-1.webp"
+        ],
+        "tags": [
+          "SenseNova U1.6"
+        ],
+        "title": "01-SenseNova_U1.6_文生图",
+        "description": "01-SenseNova_U1.6_文生图",
+        "username": "机智罗"
+      },
+      {
+        "name": "sensenova_02",
+        "date": "2026-12-17",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "sensenova_02-1.webp"
+        ],
+        "tags": [
+          "SenseNova U1.6"
+        ],
+        "title": "02-SenseNova U1.6 图片编辑",
+        "description": "02-SenseNova U1.6 图片编辑",
+        "username": "机智罗"
+      }
+    ]
+  },
+  {
+    "moduleName": "jzl",
+    "category": "机智罗的工作流",
     "title": "YuE2",
     "icon": "icon-[lucide--image]",
     "type": "music",

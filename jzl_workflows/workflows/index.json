@@ -1277,6 +1277,45 @@
   {
     "moduleName": "jzl",
     "category": "JZL Workflows",
+    "title": "SenseNova U1.6",
+    "icon": "icon-[lucide--image]",
+    "type": "image",
+    "templates": [
+      {
+        "name": "sensenova_01",
+        "date": "2026-12-17",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "sensenova_01-1.webp"
+        ],
+        "tags": [
+          "SenseNova U1.6"
+        ],
+        "title": "SenseNova U1.6 Text to Image",
+        "description": "SenseNova U1.6 Text to Image",
+        "username": "JZL"
+      },
+      {
+        "name": "sensenova_02",
+        "date": "2026-12-17",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "sensenova_02-1.webp"
+        ],
+        "tags": [
+          "SenseNova U1.6"
+        ],
+        "title": "SenseNova U1.6 Image Edit",
+        "description": "SenseNova U1.6 Image Edit",
+        "username": "JZL"
+      }
+    ]
+  },
+  {
+    "moduleName": "jzl",
+    "category": "JZL Workflows",
     "title": "YuE2",
     "icon": "icon-[lucide--image]",
     "type": "music",

@@ -47,6 +47,7 @@ SLUGS = {
     "Qwen-image-2512": "qwen2512",
     "RelayVSR": "relayvsr",
     "SeeThrough": "seethrough",
+    "SenseNova U1.6": "sensenova",
     "YuE2": "yue2",
     "Z-image": "zimage",
 }
@@ -116,6 +117,7 @@ TERMS = [
     ("（带放大）", " with Upscale"),
     ("测试-", "Test - "),
     ("Qwe-Image", "Qwen-Image"),
+    ("SenseNova_U1.6_", "SenseNova U1.6 "),
 ]
 
 NUMBER_PREFIX = re.compile(r"^\d+\s*-\s*")

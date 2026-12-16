@@ -24,7 +24,7 @@ The primary goal of **XB_ToolBox** is to help AI beginners new to ComfyUI quickl
 
 ---
 
-## 🗺️ What's inside — 141 nodes
+## 🗺️ What's inside — 142 nodes
 
 | Area | Nodes | Highlights |
 |------|:---:|---|
@@ -32,7 +32,7 @@ The primary goal of **XB_ToolBox** is to help AI beginners new to ComfyUI quickl
 | 🧊 VRAM optimization | 25 | 17 official-node wrappers with tiered cleanup, Block Swap, SageAttention, GGUF loaders V1–V3 |
 | 🎬 Long-form video relays | 19 | InfiniteTalk / SCAIL / Wan Animate infinite relays, LTX-2.3 streamer, Video Merger, Storyboard Slicer, Digital-Human params |
 | 🎥 Wan node family | 24 | I2V, first/last frame, VACE, Fun, Camera, Phantom, HuMo, SCAIL, Dancer, Sound, InfiniteTalk — all with VAE tiling |
-| 🎵 Audio & speech | 15 | Audio Slicer ×4, CosyVoice3 ×10, Play Sound |
+| 🎵 Audio & speech | 16 | Audio Slicer ×4, CosyVoice3 ×10, Play Sound, Audio Spectrum Pro |
 | 🧠 Local LLM (XB-llama) | 17 | Loaders, instruct, parameters, prompt enhance / reverse, storyboard, MiniMax H3 presets |
 | 🖼️ Image presets | 4 | Image Prompt Preset / Pro, Qwen2.1 preset, ShenBi board |
 | 🖼️ Model-specific encoders | 3 | FLUX multi-image, Qwen image-edit (+ Plus) |
@@ -90,8 +90,9 @@ Re-implementations of the Wan video nodes with **VAE tiling** built in (spatial 
 
 > These are graph members only — the Wan **model / sampler / VAE / text-encode** nodes come from [ComfyUI-WanVideoWrapper](https://github.com/kijai/ComfyUI-WanVideoWrapper). `XB_WanAnimateToVideo` and `XB_WanCompileSettings` are fully self-contained.
 
-#### 6. 🎵 Audio & Speech (15)
+#### 6. 🎵 Audio & Speech (16)
 
+- **📊 Audio Spectrum Pro** — renders an audio track into a dynamic spectrum image sequence: **Ring** (outward / inward, with canvas space reserved for the spectrum) and **Bars** (horizontal / mirrored). Bar heights are normalized to each band's own peak percentage (with a 1% global-peak floor) using a fast-rise / smooth-decay envelope (adjustable Attack / Decay), and frame count follows the audio duration. Log scale runs 40Hz–16kHz with a long window for low-frequency resolution and a short window for high-frequency timing; linear scale covers 20Hz–12kHz so upper bars stay active. Supports mono/left/right/split stereo, color presets, glow, bass pulse, and particles (ring-scattered vs bar-rising layouts). Outputs IMAGE + pass-through AUDIO + FPS, ready for video combining; transparent background outputs RGBA. For a transparent video in Save Video use format `mov` (or `mkv`) + codec `prores`.
 - **🎵 Audio Slicer ×4** — waveform display with draggable cut handles: basic, V1 (single speaker), V2 (two speakers + gap), V3 (advanced, dual-track mixing).
 - **🔊 CosyVoice3 ×10** — model loader (auto-download + cache), zero-shot cloning, cross-lingual synthesis, instruct-style control, speaker-preset save / clone, voice conversion, multi-speaker dialog, audio crop. Presets are stored as CosyVoice-compatible `.pt` files, so you never re-upload the reference clip.
 - **🔊 Play Sound** — play a notification when a workflow finishes.
@@ -303,7 +304,7 @@ edits are never reset by us and the bundled JSON files are never touched. Save l
 and the copy is yours from then on; loading the card again gives you another clean copy
 (named `Title (2)`, `Title (3)`, ... if the earlier one is still around).
 
-The bundle currently ships **17 categories / 85 workflows**. A whole batch is synced with a
+The bundle currently ships **18 categories / 87 workflows**. A whole batch is synced with a
 script; the source folder is laid out as `<category>/<NN>-<title>.json` and the preview image is
 the `界面图.png` at its root:
 
