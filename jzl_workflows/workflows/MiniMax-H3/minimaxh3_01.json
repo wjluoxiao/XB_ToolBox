@@ -1,5 +1,5 @@
 {
-  "id": "58ac434d-fe74-4e91-be59-78d92fe5b93d",
+  "id": "468d4944-b1c6-4fad-835b-7cb013f374b9",
   "revision": 0,
   "last_node_id": 2776,
   "last_link_id": 3092,
@@ -12,8 +12,8 @@
         4020
       ],
       "size": [
-        586,
-        41
+        567,
+        62
       ],
       "flags": {
         "allow_interaction": false,
@@ -21,9 +21,6 @@
       },
       "order": 0,
       "mode": 0,
-      "inputs": [],
-      "outputs": [],
-      "title": "更多教程全网搜：机智罗_LX",
       "properties": {
         "cnr_id": "XB_ToolBox",
         "ver": "91f7a7e585e71f49bb9005e8ea4b0c8e3b8d518e",
@@ -37,6 +34,9 @@
         "angle": 0,
         "aux_id": "wjluoxiao/XB_ToolBox"
       },
+      "inputs": [],
+      "outputs": [],
+      "title": "更多教程全网搜：机智罗_LX",
       "widgets_values": [
         ""
       ],
@@ -54,8 +54,8 @@
         3770
       ],
       "size": [
-        2215,
-        252
+        2196,
+        227
       ],
       "flags": {
         "allow_interaction": false,
@@ -63,9 +63,6 @@
       },
       "order": 1,
       "mode": 0,
-      "inputs": [],
-      "outputs": [],
-      "title": "MiniMax-H3 文生视频",
       "properties": {
         "cnr_id": "XB_ToolBox",
         "ver": "",
@@ -79,6 +76,9 @@
         "angle": 0,
         "aux_id": "wjluoxiao/XB_ToolBox"
       },
+      "inputs": [],
+      "outputs": [],
+      "title": "MiniMax-H3 文生视频",
       "widgets_values": [
         ""
       ],
@@ -104,6 +104,11 @@
       },
       "order": 2,
       "mode": 0,
+      "properties": {
+        "cnr_id": "XB_ToolBox",
+        "ver": "ce6f36ee6efb36685a1e80af6647d74174a03a67",
+        "Node name for S&R": "XB_HailuoH3VideoParams"
+      },
       "inputs": [
         {
           "localized_name": "画幅比例",
@@ -192,11 +197,6 @@
           "links": null
         }
       ],
-      "properties": {
-        "cnr_id": "XB_ToolBox",
-        "ver": "ce6f36ee6efb36685a1e80af6647d74174a03a67",
-        "Node name for S&R": "XB_HailuoH3VideoParams"
-      },
       "widgets_values": [
         "16:9 (Widescreen)",
         0.4,
@@ -232,19 +232,21 @@
       },
       "order": 5,
       "mode": 0,
+      "properties": {
+        "cnr_id": "XB_ToolBox",
+        "ver": "a90903755f562049af2f173564285108c1daf42d",
+        "Node name for S&R": "XB_SaveVideo",
+        "xbPinnedSize": [
+          720,
+          810
+        ]
+      },
       "inputs": [
         {
           "localized_name": "图片",
           "name": "images",
           "type": "IMAGE",
           "link": 360
-        },
-        {
-          "localized_name": "音频",
-          "name": "audio",
-          "shape": 7,
-          "type": "AUDIO",
-          "link": 361
         },
         {
           "localized_name": "文件名前缀",
@@ -308,6 +310,13 @@
             "name": "autoplay"
           },
           "link": null
+        },
+        {
+          "localized_name": "音频",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 361
         }
       ],
       "outputs": [
@@ -318,15 +327,6 @@
           "links": null
         }
       ],
-      "properties": {
-        "cnr_id": "XB_ToolBox",
-        "ver": "a90903755f562049af2f173564285108c1daf42d",
-        "Node name for S&R": "XB_SaveVideo",
-        "xbPinnedSize": [
-          720,
-          810
-        ]
-      },
       "widgets_values": [
         "视频\\MiniMax-H3\\fl2va\\MiniMax-H3-fl2va",
         24,
@@ -364,7 +364,36 @@
       },
       "order": 4,
       "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.45.4",
+        "previewExposures": []
+      },
       "inputs": [
+        {
+          "localized_name": "模型",
+          "name": "model",
+          "type": "MODEL",
+          "link": 3082
+        },
+        {
+          "label": "CLIP",
+          "name": "clip_1",
+          "type": "CLIP",
+          "link": 3083
+        },
+        {
+          "label": "VAE 视频",
+          "name": "vae_2",
+          "type": "VAE",
+          "link": 3084
+        },
+        {
+          "label": "VAE 音频",
+          "name": "vae_3",
+          "type": "VAE",
+          "link": 3085
+        },
         {
           "localized_name": "宽度",
           "name": "width",
@@ -393,36 +422,12 @@
           "link": 357
         },
         {
-          "localized_name": "模型",
-          "name": "model",
-          "type": "MODEL",
-          "link": 3082
-        },
-        {
           "name": "prompt",
           "type": "STRING",
           "widget": {
             "name": "prompt"
           },
           "link": null
-        },
-        {
-          "label": "CLIP",
-          "name": "clip_1",
-          "type": "CLIP",
-          "link": 3083
-        },
-        {
-          "label": "VAE 视频",
-          "name": "vae_2",
-          "type": "VAE",
-          "link": 3084
-        },
-        {
-          "label": "VAE 音频",
-          "name": "vae_3",
-          "type": "VAE",
-          "link": 3085
         },
         {
           "label": "随机种",
@@ -488,11 +493,6 @@
           ]
         }
       ],
-      "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.45.4",
-        "previewExposures": []
-      },
       "widgets_values": [
         1344,
         768,
@@ -534,6 +534,11 @@
       },
       "order": 3,
       "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.33.1",
+        "previewExposures": []
+      },
       "inputs": [
         {
           "label": "主模型",
@@ -666,17 +671,12 @@
           ]
         }
       ],
-      "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.33.1",
-        "previewExposures": []
-      },
       "widgets_values": [
         "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "MiniMax-H3\\qwen3vl_32b_minimax_h3_int4_convrot.safetensors",
         "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors",
         "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
-        "MiniMax-H3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
+        "MiniMax-H3\\minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
         1,
         "关闭",
         1,
@@ -689,7 +689,7 @@
         "clip_name": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int4_convrot.safetensors",
         "vae_name": "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors",
         "vae_name_1": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors",
-        "lora_01": "MiniMax-H3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
+        "lora_01": "MiniMax-H3\\minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
         "strength_01": 1,
         "lora_02": "关闭",
         "strength_02": 1,
@@ -703,35 +703,11 @@
   ],
   "links": [
     [
-      355,
-      194,
-      0,
-      200,
-      0,
-      "INT"
-    ],
-    [
-      356,
-      194,
-      1,
-      200,
-      1,
-      "INT"
-    ],
-    [
-      357,
-      194,
-      2,
-      200,
-      2,
-      "INT"
-    ],
-    [
       3082,
       2775,
       0,
       200,
-      3,
+      0,
       "MODEL"
     ],
     [
@@ -739,7 +715,7 @@
       2775,
       1,
       200,
-      5,
+      1,
       "CLIP"
     ],
     [
@@ -747,7 +723,7 @@
       2775,
       2,
       200,
-      6,
+      2,
       "VAE"
     ],
     [
@@ -755,8 +731,32 @@
       2775,
       3,
       200,
-      7,
+      3,
       "VAE"
+    ],
+    [
+      355,
+      194,
+      0,
+      200,
+      4,
+      "INT"
+    ],
+    [
+      356,
+      194,
+      1,
+      200,
+      5,
+      "INT"
+    ],
+    [
+      357,
+      194,
+      2,
+      200,
+      6,
+      "INT"
     ],
     [
       360,
@@ -771,7 +771,7 @@
       200,
       1,
       199,
-      1,
+      8,
       "AUDIO"
     ]
   ],
@@ -825,45 +825,6 @@
         },
         "inputs": [
           {
-            "id": "c3ce0ca7-18ea-4fbe-ab27-8bf5cb6a8db9",
-            "name": "width",
-            "type": "INT",
-            "linkIds": [
-              333
-            ],
-            "localized_name": "宽度",
-            "pos": [
-              -1234,
-              4520
-            ]
-          },
-          {
-            "id": "a0a03a30-8423-4df9-86ff-97866580d114",
-            "name": "height",
-            "type": "INT",
-            "linkIds": [
-              334
-            ],
-            "localized_name": "高度",
-            "pos": [
-              -1234,
-              4540
-            ]
-          },
-          {
-            "id": "b59daaca-e5c4-4da7-81e4-0eadf4485543",
-            "name": "length",
-            "type": "INT",
-            "linkIds": [
-              335
-            ],
-            "localized_name": "长度",
-            "pos": [
-              -1234,
-              4560
-            ]
-          },
-          {
             "id": "c566da42-1ea9-4dc5-b53c-9572f6fe7ec7",
             "name": "model",
             "type": "MODEL",
@@ -875,18 +836,6 @@
             "pos": [
               -1234,
               4580
-            ]
-          },
-          {
-            "id": "995bf1a0-2f2f-4658-ab9c-e0b36b80e87c",
-            "name": "prompt",
-            "type": "STRING",
-            "linkIds": [
-              362
-            ],
-            "pos": [
-              -1234,
-              4600
             ]
           },
           {
@@ -927,6 +876,57 @@
             "pos": [
               -1234,
               4660
+            ]
+          },
+          {
+            "id": "c3ce0ca7-18ea-4fbe-ab27-8bf5cb6a8db9",
+            "name": "width",
+            "type": "INT",
+            "linkIds": [
+              333
+            ],
+            "localized_name": "宽度",
+            "pos": [
+              -1234,
+              4520
+            ]
+          },
+          {
+            "id": "a0a03a30-8423-4df9-86ff-97866580d114",
+            "name": "height",
+            "type": "INT",
+            "linkIds": [
+              334
+            ],
+            "localized_name": "高度",
+            "pos": [
+              -1234,
+              4540
+            ]
+          },
+          {
+            "id": "b59daaca-e5c4-4da7-81e4-0eadf4485543",
+            "name": "length",
+            "type": "INT",
+            "linkIds": [
+              335
+            ],
+            "localized_name": "长度",
+            "pos": [
+              -1234,
+              4560
+            ]
+          },
+          {
+            "id": "995bf1a0-2f2f-4658-ab9c-e0b36b80e87c",
+            "name": "prompt",
+            "type": "STRING",
+            "linkIds": [
+              362
+            ],
+            "pos": [
+              -1234,
+              4600
             ]
           },
           {
@@ -1039,6 +1039,11 @@
             "flags": {},
             "order": 6,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "MiniMaxH3ImageToVideo"
+            },
             "inputs": [
               {
                 "localized_name": "clip",
@@ -1051,20 +1056,6 @@
                 "name": "vae",
                 "type": "VAE",
                 "link": 364
-              },
-              {
-                "localized_name": "首帧",
-                "name": "first_frame",
-                "shape": 7,
-                "type": "IMAGE",
-                "link": null
-              },
-              {
-                "localized_name": "末帧",
-                "name": "last_frame",
-                "shape": 7,
-                "type": "IMAGE",
-                "link": null
               },
               {
                 "localized_name": "提示词",
@@ -1101,6 +1092,20 @@
                   "name": "length"
                 },
                 "link": 335
+              },
+              {
+                "localized_name": "首帧",
+                "name": "first_frame",
+                "shape": 7,
+                "type": "IMAGE",
+                "link": null
+              },
+              {
+                "localized_name": "末帧",
+                "name": "last_frame",
+                "shape": 7,
+                "type": "IMAGE",
+                "link": null
               }
             ],
             "outputs": [
@@ -1121,11 +1126,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "MiniMaxH3ImageToVideo"
-            },
             "widgets_values": [
               "一个女孩在跳舞",
               1344,
@@ -1153,6 +1153,11 @@
             "flags": {},
             "order": 5,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "RandomNoise"
+            },
             "inputs": [
               {
                 "localized_name": "噪波随机种",
@@ -1174,11 +1179,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "RandomNoise"
-            },
             "widgets_values": [
               130403676363110,
               "randomize"
@@ -1202,6 +1202,11 @@
             "flags": {},
             "order": 4,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "BasicGuider"
+            },
             "inputs": [
               {
                 "localized_name": "模型",
@@ -1225,12 +1230,7 @@
                   233
                 ]
               }
-            ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "BasicGuider"
-            }
+            ]
           },
           {
             "id": 125,
@@ -1246,6 +1246,11 @@
             "flags": {},
             "order": 1,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "KSamplerSelect"
+            },
             "inputs": [
               {
                 "localized_name": "采样器名称",
@@ -1267,11 +1272,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "KSamplerSelect"
-            },
             "widgets_values": [
               "euler"
             ],
@@ -1293,6 +1293,11 @@
             "flags": {},
             "order": 2,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "BasicScheduler"
+            },
             "inputs": [
               {
                 "localized_name": "模型",
@@ -1338,11 +1343,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "BasicScheduler"
-            },
             "widgets_values": [
               "simple",
               8,
@@ -1368,6 +1368,11 @@
             "flags": {},
             "order": 7,
             "mode": 0,
+            "properties": {
+              "cnr_id": "XB_ToolBox",
+              "ver": "f6b0f5cd545d500b8609eb234505555611ae8ff9",
+              "Node name for S&R": "XB_VAEDecode"
+            },
             "inputs": [
               {
                 "localized_name": "潜空间",
@@ -1402,11 +1407,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "XB_ToolBox",
-              "ver": "f6b0f5cd545d500b8609eb234505555611ae8ff9",
-              "Node name for S&R": "XB_VAEDecode"
-            },
             "widgets_values": [
               "卸载显存模型"
             ],
@@ -1432,6 +1432,11 @@
             },
             "order": 0,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "VAEDecodeAudio"
+            },
             "inputs": [
               {
                 "localized_name": "Latent",
@@ -1455,12 +1460,7 @@
                   341
                 ]
               }
-            ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "VAEDecodeAudio"
-            }
+            ]
           },
           {
             "id": 195,
@@ -1478,6 +1478,11 @@
             },
             "order": 8,
             "mode": 0,
+            "properties": {
+              "cnr_id": "XB_ToolBox",
+              "ver": "a90903755f562049af2f173564285108c1daf42d",
+              "Node name for S&R": "XB_PlaySound"
+            },
             "inputs": [
               {
                 "localized_name": "任意输入",
@@ -1522,11 +1527,6 @@
                 "links": null
               }
             ],
-            "properties": {
-              "cnr_id": "XB_ToolBox",
-              "ver": "a90903755f562049af2f173564285108c1daf42d",
-              "Node name for S&R": "XB_PlaySound"
-            },
             "widgets_values": [
               "always",
               0.5,
@@ -1554,6 +1554,11 @@
             "flags": {},
             "order": 3,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "SamplerCustomAdvanced"
+            },
             "inputs": [
               {
                 "localized_name": "噪波",
@@ -1602,12 +1607,7 @@
                 "type": "LATENT",
                 "links": []
               }
-            ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "SamplerCustomAdvanced"
-            }
+            ]
           }
         ],
         "groups": [
@@ -1738,33 +1738,9 @@
             "type": "AUDIO"
           },
           {
-            "id": 333,
-            "origin_id": -10,
-            "origin_slot": 0,
-            "target_id": 133,
-            "target_slot": 5,
-            "type": "INT"
-          },
-          {
-            "id": 334,
-            "origin_id": -10,
-            "origin_slot": 1,
-            "target_id": 133,
-            "target_slot": 6,
-            "type": "INT"
-          },
-          {
-            "id": 335,
-            "origin_id": -10,
-            "origin_slot": 2,
-            "target_id": 133,
-            "target_slot": 7,
-            "type": "INT"
-          },
-          {
             "id": 350,
             "origin_id": -10,
-            "origin_slot": 3,
+            "origin_slot": 0,
             "target_id": 128,
             "target_slot": 0,
             "type": "MODEL"
@@ -1772,23 +1748,15 @@
           {
             "id": 349,
             "origin_id": -10,
-            "origin_slot": 3,
+            "origin_slot": 0,
             "target_id": 126,
             "target_slot": 0,
             "type": "MODEL"
           },
           {
-            "id": 362,
-            "origin_id": -10,
-            "origin_slot": 4,
-            "target_id": 133,
-            "target_slot": 4,
-            "type": "STRING"
-          },
-          {
             "id": 363,
             "origin_id": -10,
-            "origin_slot": 5,
+            "origin_slot": 1,
             "target_id": 133,
             "target_slot": 0,
             "type": "CLIP"
@@ -1796,7 +1764,7 @@
           {
             "id": 364,
             "origin_id": -10,
-            "origin_slot": 6,
+            "origin_slot": 2,
             "target_id": 133,
             "target_slot": 1,
             "type": "VAE"
@@ -1804,7 +1772,7 @@
           {
             "id": 365,
             "origin_id": -10,
-            "origin_slot": 6,
+            "origin_slot": 2,
             "target_id": 166,
             "target_slot": 1,
             "type": "VAE"
@@ -1812,10 +1780,42 @@
           {
             "id": 366,
             "origin_id": -10,
-            "origin_slot": 7,
+            "origin_slot": 3,
             "target_id": 123,
             "target_slot": 1,
             "type": "VAE"
+          },
+          {
+            "id": 333,
+            "origin_id": -10,
+            "origin_slot": 4,
+            "target_id": 133,
+            "target_slot": 3,
+            "type": "INT"
+          },
+          {
+            "id": 334,
+            "origin_id": -10,
+            "origin_slot": 5,
+            "target_id": 133,
+            "target_slot": 4,
+            "type": "INT"
+          },
+          {
+            "id": 335,
+            "origin_id": -10,
+            "origin_slot": 6,
+            "target_id": 133,
+            "target_slot": 5,
+            "type": "INT"
+          },
+          {
+            "id": 362,
+            "origin_id": -10,
+            "origin_slot": 7,
+            "target_id": 133,
+            "target_slot": 2,
+            "type": "STRING"
           },
           {
             "id": 3088,
@@ -2102,6 +2102,18 @@
             "flags": {},
             "order": 1,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "UNETLoader",
+              "models": [
+                {
+                  "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+                  "directory": "diffusion_models"
+                }
+              ]
+            },
             "inputs": [
               {
                 "localized_name": "UNet名称",
@@ -2132,18 +2144,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "UNETLoader",
-              "models": [
-                {
-                  "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-                  "directory": "diffusion_models"
-                }
-              ]
-            },
             "widgets_values": [
               "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
               "default"
@@ -2169,6 +2169,18 @@
             "flags": {},
             "order": 2,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "CLIPLoader",
+              "models": [
+                {
+                  "name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+                  "directory": "text_encoders"
+                }
+              ]
+            },
             "inputs": [
               {
                 "localized_name": "CLIP名称",
@@ -2209,18 +2221,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "CLIPLoader",
-              "models": [
-                {
-                  "name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-                  "directory": "text_encoders"
-                }
-              ]
-            },
             "widgets_values": [
               "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
               "minimax",
@@ -2248,6 +2248,18 @@
             "flags": {},
             "order": 3,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "VAELoader",
+              "models": [
+                {
+                  "name": "minimax_h3_video_vae_fp16.safetensors",
+                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
+                  "directory": "vae"
+                }
+              ]
+            },
             "inputs": [
               {
                 "localized_name": "vae名称",
@@ -2269,18 +2281,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "VAELoader",
-              "models": [
-                {
-                  "name": "minimax_h3_video_vae_fp16.safetensors",
-                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
-                  "directory": "vae"
-                }
-              ]
-            },
             "widgets_values": [
               "MiniMax-H3\\minimax_h3_video_vae_fp16.safetensors"
             ],
@@ -2304,6 +2304,18 @@
             "flags": {},
             "order": 4,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.30.0",
+              "Node name for S&R": "VAELoader",
+              "models": [
+                {
+                  "name": "minimax_h3_audio_vae_fp32.safetensors",
+                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
+                  "directory": "vae"
+                }
+              ]
+            },
             "inputs": [
               {
                 "localized_name": "vae名称",
@@ -2325,18 +2337,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.30.0",
-              "Node name for S&R": "VAELoader",
-              "models": [
-                {
-                  "name": "minimax_h3_audio_vae_fp32.safetensors",
-                  "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
-                  "directory": "vae"
-                }
-              ]
-            },
             "widgets_values": [
               "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
             ],
@@ -2360,6 +2360,11 @@
             "flags": {},
             "order": 0,
             "mode": 0,
+            "properties": {
+              "cnr_id": "XB_ToolBox",
+              "ver": "076caf2a585f8b656f58cf8b0bcae47d31d4e0f0",
+              "Node name for S&R": "XB_SageAttentionAccelerator"
+            },
             "inputs": [
               {
                 "localized_name": "模型",
@@ -2387,11 +2392,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "XB_ToolBox",
-              "ver": "076caf2a585f8b656f58cf8b0bcae47d31d4e0f0",
-              "Node name for S&R": "XB_SageAttentionAccelerator"
-            },
             "widgets_values": [
               "关闭"
             ],
@@ -2415,6 +2415,11 @@
             "flags": {},
             "order": 5,
             "mode": 0,
+            "properties": {
+              "cnr_id": "XB_ToolBox",
+              "ver": "35a6c6388058434d0b3a5cb64b39677726a729d5",
+              "Node name for S&R": "XB_TripleLoraLoaderModelOnly"
+            },
             "inputs": [
               {
                 "localized_name": "模型",
@@ -2487,11 +2492,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "XB_ToolBox",
-              "ver": "35a6c6388058434d0b3a5cb64b39677726a729d5",
-              "Node name for S&R": "XB_TripleLoraLoaderModelOnly"
-            },
             "widgets_values": [
               "MiniMax-H3\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
               1,
@@ -2525,6 +2525,11 @@
             "flags": {},
             "order": 6,
             "mode": 0,
+            "properties": {
+              "cnr_id": "comfy-core",
+              "ver": "0.33.1",
+              "Node name for S&R": "MiniMaxH3SigmaShift"
+            },
             "inputs": [
               {
                 "localized_name": "model",
@@ -2561,11 +2566,6 @@
                 ]
               }
             ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.33.1",
-              "Node name for S&R": "MiniMaxH3SigmaShift"
-            },
             "widgets_values": [
               12,
               3
@@ -2781,7 +2781,7 @@
     "ds": {
       "scale": 0.7513148009015777,
       "offset": [
-        3825.980039817897,
+        3826.8674002304942,
         -3513.125010314673
       ]
     }
