@@ -38,6 +38,7 @@ SLUGS = {
     "Flux-2": "flux2",
     "Flux-3": "flux3",
     "Krea-2": "krea2",
+    "LLM提示词增强": "llm",
     "MiniMax-H3": "minimaxh3",
     "MiniMax-Music": "minimaxmusic",
     "MiniMax-image": "minimaximage",
@@ -55,14 +56,24 @@ SLUGS = {
 # 分类 → 面板「类型」：未登记的一律按图片处理
 CATEGORY_TYPES = {
     "Ace-Music": "music",
+    "LLM提示词增强": "text",
     "MiniMax-H3": "video",
     "RelayVSR": "video",
     "MiniMax-Music": "music",
     "YuE2": "music",
 }
 
+# 中文分类名的英文展示名（文件夹名仍是中文的 title，只在英文界面显示成这里的样子）
+CATEGORY_LABELS_EN = {
+    "LLM提示词增强": "LLM Prompt Enhancement",
+}
+
 # 英文标题用的术语表；长词在前，避免「文生图」先吃掉「文生图基础工作流」
 TERMS = [
+    ("风格可控", "Style-Controlled"),
+    ("提示词增强", "Prompt Enhancement"),
+    ("图片反推", "Image Caption"),
+    ("视频反推", "Video Caption"),
     ("短剧导演台V9", "Short Drama Director Console V9"),
     ("短剧导演台", "Short Drama Director Console"),
     ("短剧创作", "Short Drama Creation"),
@@ -315,14 +326,19 @@ def main() -> int:
                     "description": entry["zh"] if locale == "zh" else entry["en"],
                     "username": username,
                 })
-            payload.append({
+            group = {
                 "moduleName": "jzl",
                 "category": "机智罗的工作流" if locale == "zh" else "JZL Workflows",
+                # title 同时是分类文件夹名，必须保持原样
                 "title": category,
                 "icon": "icon-[lucide--image]",
                 "type": CATEGORY_TYPES.get(category, "image"),
                 "templates": templates,
-            })
+            }
+            label = category if locale == "zh" else CATEGORY_LABELS_EN.get(category, category)
+            if label != category:
+                group["label"] = label
+            payload.append(group)
         return payload
 
     def merge(existing: list, fresh: list) -> list:

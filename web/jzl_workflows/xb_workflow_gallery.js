@@ -463,6 +463,8 @@ function flatten(manifest) {
         if (!group || !Array.isArray(group.templates)) continue;
         const category = typeof group.category === "string" ? group.category : "";
         const subcategory = typeof group.title === "string" ? group.title : "";
+        // title 是分类文件夹名（也是筛选用的 key），label 只是给它一个本地化的展示名
+        const subLabel = typeof group.label === "string" && group.label ? group.label : subcategory;
         const groupType = WORKFLOW_TYPES.includes(group.type) ? group.type : "image";
         for (const tpl of group.templates) {
             if (!tpl || typeof tpl.name !== "string" || !tpl.name) continue;
@@ -475,6 +477,7 @@ function flatten(manifest) {
                 tags: Array.isArray(tpl.tags) ? tpl.tags.filter((tag) => typeof tag === "string") : [],
                 category,
                 subcategory,
+                subLabel,
                 folder: subcategory,
                 type: groupType,
                 thumbnail: thumbnail ? thumbnail.replace(/\\/g, "/").split("/").pop() : "",
@@ -502,6 +505,16 @@ function subcategoriesOf(items) {
         if (key && !seen.includes(key)) seen.push(key);
     }
     return seen;
+}
+
+/** 分类 key → 展示名（清单里带 label 时用它，否则就是 key 本身） */
+function subcategoryLabelsOf(items) {
+    const labels = new Map();
+    for (const item of items) {
+        const key = item.subcategory || item.category;
+        if (key && !labels.has(key)) labels.set(key, item.subLabel || key);
+    }
+    return labels;
 }
 
 /**
@@ -605,7 +618,9 @@ function buildCard(item, onOpen) {
 
     const name = el("div", "xb-wf-name", item.title);
     const tags = el("div", "xb-wf-tags");
-    for (const tag of item.tags.slice(0, 3)) tags.append(el("span", "xb-wf-tag", tag));
+    for (const tag of item.tags.slice(0, 3)) {
+        tags.append(el("span", "xb-wf-tag", tag === item.subcategory ? item.subLabel || tag : tag));
+    }
 
     if (/\bGGUF\b/i.test(item.title)) {
         thumb.append(el("span", "xb-wf-gguf", "GGUF"));
@@ -1000,8 +1015,9 @@ class WorkflowModal {
         };
 
         this.sideList.append(makeItem(text.all, "", this.items.length, false));
+        const labels = subcategoryLabelsOf(this.items);
         for (const name of subcategoriesOf(this.items)) {
-            this.sideList.append(makeItem(name, name, counts.get(name) || 0, true));
+            this.sideList.append(makeItem(labels.get(name) || name, name, counts.get(name) || 0, true));
         }
     }
 
@@ -1368,8 +1384,9 @@ class WorkflowPanel {
             return chip;
         };
         this.catBar.append(makeChip(text.all, "", this.items.length));
+        const labels = subcategoryLabelsOf(this.items);
         for (const name of subcategoriesOf(this.items)) {
-            this.catBar.append(makeChip(name, name, counts.get(name) || 0));
+            this.catBar.append(makeChip(labels.get(name) || name, name, counts.get(name) || 0));
         }
         this.catBar.classList.toggle("is-hidden", this.items.length === 0);
     }

@@ -401,6 +401,61 @@
   {
     "moduleName": "jzl",
     "category": "JZL Workflows",
+    "title": "LLM提示词增强",
+    "icon": "icon-[lucide--image]",
+    "type": "text",
+    "templates": [
+      {
+        "name": "llm_01",
+        "date": "2026-12-22",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "llm_01-1.webp"
+        ],
+        "tags": [
+          "LLM提示词增强"
+        ],
+        "title": "LLAMA Style-Controlled Prompt Enhancement",
+        "description": "LLAMA Style-Controlled Prompt Enhancement",
+        "username": "JZL"
+      },
+      {
+        "name": "llm_02",
+        "date": "2026-12-22",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "llm_02-1.webp"
+        ],
+        "tags": [
+          "LLM提示词增强"
+        ],
+        "title": "LLAMA Style-Controlled Image Caption",
+        "description": "LLAMA Style-Controlled Image Caption",
+        "username": "JZL"
+      },
+      {
+        "name": "llm_03",
+        "date": "2026-12-22",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "llm_03-1.webp"
+        ],
+        "tags": [
+          "LLM提示词增强"
+        ],
+        "title": "LLAMA Style-Controlled Video Caption",
+        "description": "LLAMA Style-Controlled Video Caption",
+        "username": "JZL"
+      }
+    ],
+    "label": "LLM Prompt Enhancement"
+  },
+  {
+    "moduleName": "jzl",
+    "category": "JZL Workflows",
     "title": "MiniMax-H3",
     "icon": "icon-[lucide--image]",
     "type": "video",
@@ -1283,7 +1338,7 @@
     "templates": [
       {
         "name": "sensenova_01",
-        "date": "2026-12-17",
+        "date": "2026-12-22",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -1298,7 +1353,7 @@
       },
       {
         "name": "sensenova_02",
-        "date": "2026-12-17",
+        "date": "2026-12-22",
         "openSource": true,
         "minComfyUIVersion": "0.0.0",
         "thumbnail": [
@@ -1307,8 +1362,23 @@
         "tags": [
           "SenseNova U1.6"
         ],
-        "title": "SenseNova U1.6 Image Edit",
-        "description": "SenseNova U1.6 Image Edit",
+        "title": "SenseNova U1.6 Single Image Edit",
+        "description": "SenseNova U1.6 Single Image Edit",
+        "username": "JZL"
+      },
+      {
+        "name": "sensenova_03",
+        "date": "2026-12-22",
+        "openSource": true,
+        "minComfyUIVersion": "0.0.0",
+        "thumbnail": [
+          "sensenova_03-1.webp"
+        ],
+        "tags": [
+          "SenseNova U1.6"
+        ],
+        "title": "SenseNova U1.6 Multi-Image Edit",
+        "description": "SenseNova U1.6 Multi-Image Edit",
         "username": "JZL"
       }
     ]

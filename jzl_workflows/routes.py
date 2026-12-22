@@ -84,8 +84,16 @@ PROMPT_IMAGE_SUBDIR = "preview"
 
 # 放行文件名只允许 ASCII 安全字符，天然排除 "/" 与 ".."
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
-# 分类文件夹名（即清单里的 group title）：允许空格，但不允许路径分隔符
-_SAFE_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")
+# 分类文件夹名（即清单里的 group title）：允许中文与空格，只禁路径分隔符 / 非法字符
+_BAD_DIR_CHARS = set('/\\:*?"<>|')
+
+
+def _safe_dir(name: str) -> bool:
+    if not name or name.startswith(".") or name != name.strip():
+        return False
+    if any(ch in _BAD_DIR_CHARS or ord(ch) < 32 for ch in name):
+        return False
+    return True
 
 
 def _bundle_version() -> str:
@@ -199,7 +207,7 @@ def _allowed_files() -> dict[str, set[str]]:
             if not isinstance(group, dict):
                 continue
             folder = group.get("title")
-            if not isinstance(folder, str) or not _SAFE_DIR.match(folder):
+            if not isinstance(folder, str) or not _safe_dir(folder):
                 continue
             bucket = allowed.setdefault(folder, set())
             templates = group.get("templates")
