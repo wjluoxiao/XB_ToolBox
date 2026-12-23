@@ -4733,6 +4733,105 @@ def _plan_refs_llm(manager, enhance, slot_meta, seed, story="", drafts=None):
     return str(out), None
 
 
+
+# ── 视觉特征幻觉审计：禁止出现素材描述/用户原文里没有的外观细节 ──
+_FEATURE_WORDS = (
+    "耳朵", "尾巴", "翅膀", "犄角", "鬃毛", "鳞片", "绒毛", "毛发", "发型", "发色", "刘海",
+    "胡须", "瞳色", "肤色", "围巾", "围脖", "帽子", "眼镜", "项链", "戒指", "手套", "靴子",
+    "马甲", "外套", "裙子", "裤子", "衣服", "服装", "獠牙", "爪子", "面具", "披风", "铠甲",
+    "盔甲", "斗笠", "草帽", "头巾", "发饰", "耳环",
+)
+
+
+_EFFECT_WORDS = (
+    "阵纹", "法阵", "符文", "太极", "八卦", "屏障", "护盾", "防护罩", "能量罩", "光晕", "光环",
+    "光效", "粒子", "闪电", "火焰", "烟雾", "尘烟", "星芒", "射线", "波纹", "残影", "拖尾",
+)
+
+
+_AUDIT_STOP = set("的和与及将把向在是着贴等有从被让到对很极并又也还就都而但则其为之所于是")
+
+
+_AUDIT_STOP = set("的和与及将把向在是着贴等有从被让到对很极并又也还就都而但则其为之所于是了身穿戴披")
+
+
+def _prefix_before(text, idx, maxn=2):
+    out = ""
+    j = idx - 1
+    while j >= 0 and len(out) < maxn:
+        ch = text[j]
+        if ch in _AUDIT_STOP or not ("\u4e00" <= ch <= "\u9fff"):
+            break
+        out = ch + out
+        j -= 1
+    return out
+
+
+def _audit_feature_hallucination(text, allowed, allowed_map=None):
+    """返回输出里出现、但在 allowed（素材描述+用户原文+故事）里查不到修饰语的外观特征短语。
+
+    allowed_map: {图号: 该参考图的「类型名称（描述）」}；命中时优先按就近的「图N」做实体级对照，
+    避免 A 角色有的特征（如兔子长耳朵）被误判成 B 角色也有（土拨鼠只有短圆耳朵）。
+    """
+    t = str(text or "")
+    a = str(allowed or "")
+    if not t:
+        return []
+
+    def _mods_of(src, w):
+        mods = set()
+        k = 0
+        while True:
+            j = src.find(w, k)
+            if j < 0:
+                break
+            k = j + len(w)
+            mods.add(_prefix_before(src, j))
+        return mods
+
+    def _entity_allowed(idx):
+        if not allowed_map:
+            return a
+        seg = t[max(0, idx - 30):idx]
+        ms = list(re.finditer(r'图\s*(\d+)', seg))
+        if ms:
+            key = ms[-1].group(1)
+            if key in allowed_map:
+                return allowed_map[key]
+        return a
+
+    bad = []
+    for w in _FEATURE_WORDS:
+        if w not in t:
+            continue
+        start = 0
+        while True:
+            i = t.find(w, start)
+            if i < 0:
+                break
+            start = i + len(w)
+            scope = _entity_allowed(i)
+            pre = _prefix_before(t, i)
+            phrase = pre + w
+            if phrase in scope:
+                continue
+            if w not in scope:
+                if phrase not in bad:
+                    bad.append(phrase)
+                continue
+            if not pre:
+                continue
+            mods = _mods_of(scope, w)
+            if any(m and (pre == m or pre.endswith(m) or m.endswith(pre)) for m in mods):
+                continue
+            if phrase not in bad:
+                bad.append(phrase)
+    for w in _EFFECT_WORDS:
+        if w in t and w not in a:
+            if w not in bad:
+                bad.append(w)
+    return bad
+
 def _run_storyboard_final(manager, enhance, skill_text, skill_name, blocks, seed, story=""):
     """第二阶段：每条分镜只带「被引用素材的描述」，按 skill 生成最终静态分镜图提示词。"""
     system = "\n\n".join([
@@ -4745,6 +4844,7 @@ def _run_storyboard_final(manager, enhance, skill_text, skill_name, blocks, seed
             "- **外观不重述**：下文给出的「特征」只用于让你理解角色/道具/场景，严禁把长相、服装、材质、地形、陈设等复述进提示词；"
             "只有用户原文/草稿里明确写出的外观与场景细节才可保留（并专业化表达，不得增改）。\n"
             "- **不臆造**：严禁新增原文/草稿没有的动作、物件、特效、光效、路人、环境细节；不得凭空想象用户未提及的新场景、新陈设、新道具。\n"
+            "- **禁止编造视觉特征（P0）**：只能用素材描述与用户原文里出现过的视觉特征；严禁描写未出现过的身体部位与外观细节（耳朵/尾巴/角/翅膀/毛发/发型/发色/瞳色/肤色/服装/配饰/颜色/材质/纹理等），也不要写“长耳朵”“圆耳朵”这类未被描述的部件形态。可写的只有通用姿态与通用表情（仰头/转身/抬手/皱眉/张嘴/瞪眼/瞳孔收缩/视线落点）。\n"
             "- **空间与比例**：图1 是场景全貌；角色/道具必须落在场景中真实位置（门前/床边/桌旁等）并写出遮挡关系、透视与接触阴影；人物大小符合场景尺度与景别（远景小、近景大），绝不能人比房屋/门窗/家具还大或明显失调；保持人物参考图样式（不改外貌/服装/体型），只调整位置、姿态、表情与光线融合。\n"
             "- **一帧确定**：严禁「或/可能/似乎/大概/约/仿佛」式二选一或模糊表述；同一部位只写一个确定状态；不要凑字数写无意义细节（耳朵朝向、发丝方向等）。\n"
             "- **画风以参考图为准**：不要指定渲染风格/画风/色调/材质品质词（如“3D 渲染/写实 CG/电影剧照质感/暖黄色调”）。\n"
@@ -4774,7 +4874,38 @@ def _run_storyboard_final(manager, enhance, skill_text, skill_name, blocks, seed
         return [], f"[LLM 错误] {e}"
     if not out or str(out).startswith(("[错误]", "[API 错误]", "[API 配置错误]", "[LLM 错误]")):
         return [], (out or "[错误] LLM 生成失败")
-    return _parse_storyboard_shots(out), None
+
+    prompts = _parse_storyboard_shots(out)
+    # 审计：输出里出现素材描述/用户原文没有的外观特征 → 让 LLM 修正一次（删掉臆造特征）
+    bad_all = []
+    for k, b in enumerate(blocks):
+        refs_s = str(b.get("refs") or "")
+        allowed = "\n".join([refs_s, str(b.get("draft") or ""), str(story or "")])
+        allowed_map = {}
+        for ln in refs_s.splitlines():
+            m = re.match(r'^\s*图\s*(\d+)\s*=\s*(.+)$', ln)
+            if m:
+                allowed_map[m.group(1)] = m.group(2)
+        txt = prompts[k] if k < len(prompts) else ""
+        bad = _audit_feature_hallucination(txt, allowed, allowed_map)
+        if bad:
+            bad_all.append((k + 1, bad))
+    if bad_all:
+        fix_lines = ["【修正要求】以下分镜的提示词里出现了素材描述/用户原文中**不存在**的外观特征（属臆造），必须删除或改写为通用姿态/表情表达："]
+        for k, bad in bad_all:
+            fix_lines.append(f"- 分镜 {k:02d}：{'、'.join(bad)}")
+        fix_lines.append("修正后仍按原格式重新输出**全部分镜行**（编号不变），不要解释。")
+        user2 = user + "\n\n" + "\n".join(fix_lines)
+        buf2 = _io_mod.StringIO()
+        try:
+            with _ctx.redirect_stdout(buf2):
+                out2 = _llm_chat(enhance, system, user2, seed)
+            p2 = _parse_storyboard_shots(out2) if out2 and not str(out2).startswith(("[错误]", "[API 错误]", "[API 配置错误]", "[LLM 错误]")) else []
+            if len(p2) == len(prompts):
+                prompts = p2
+        except Exception:
+            pass
+    return prompts, None
 
 
 class XB_ShotGen(io.ComfyNode):
