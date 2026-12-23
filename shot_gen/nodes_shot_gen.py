@@ -4426,9 +4426,12 @@ def _read_shot_cards(shot_prompts):
     cards = []
     if isinstance(raw, list):
         cards = [str(x if x is not None else "") for x in raw]
-    cards = cards[:SHOT_GRID_COUNT]
-    while len(cards) < SHOT_GRID_COUNT:
+    if not cards:
+        cards = [""] * SHOT_GRID_COUNT
+    while len(cards) % 3 != 0:
         cards.append("")
+    if len(cards) < 3:
+        cards += [""] * (3 - len(cards))
     return cards
 
 
@@ -4532,6 +4535,247 @@ def _run_storyboard_llm(manager, enhance, skill_text, skill_name, story, ref_ima
     return _parse_storyboard_shots(out), None
 
 
+
+# ══════════════════════════════════════════════════════════════════════
+#  两阶段静态分镜图链路：
+#    ① 选参考图（只给槽位/类型/素材名，不给描述）→ 得到每段的图片调度顺序
+#    ② 只用「被引用素材的描述」按 skill 写最终生图提示词（正文用 图1/图2… 指代）
+# ══════════════════════════════════════════════════════════════════════
+
+_PLAN_PREFIX_RE = re.compile(r'^\s*(?:分镜图|分镜|Scene|Shot)[_\s\-]*\d+[：:、.\)\]]?\s*', re.I)
+
+
+def _slot_manifest_text(slot_meta):
+    lines = []
+    for slot, m in (slot_meta or {}).items():
+        if m.get("kind") != "image":
+            continue
+        lines.append(f"- {slot} ｜ {m.get('type')} ｜ {m.get('name')}")
+    return "\n".join(lines) or "（无可用素材）"
+
+
+def _order_slots_for_bus(slots, slot_meta):
+    """场景第一（只取一个），再角色，再道具/其他；去重；上限 9。"""
+    seen, scenes, chars, others = set(), [], [], []
+    for slot in (slots or []):
+        if slot in seen:
+            continue
+        m = (slot_meta or {}).get(slot) or {}
+        if m.get("kind") != "image":
+            continue
+        seen.add(slot)
+        typ = m.get("type") or ""
+        if typ == "场景":
+            scenes.append(slot)
+        elif typ == "角色":
+            chars.append(slot)
+        else:
+            others.append(slot)
+    ordered = scenes[:1] + chars + others
+    if not scenes:
+        for slot, m in (slot_meta or {}).items():
+            if m.get("kind") == "image" and m.get("type") == "场景":
+                ordered = [slot] + ordered
+                break
+    return ordered[:9]
+
+
+def _norm_plan_line(line):
+    l = str(line or "").strip()
+    l = re.sub(r'^[-*•>]+\s*', '', l)
+    l = re.sub(r'^\d+\s*[\.\)、:：]\s*', '', l)
+    l = l.replace("**", "").replace("`", "").strip()
+    return l
+
+
+def _slots_mentioned_in_text(text, slot_meta):
+    """按「槽位名 / 素材名」从文本里确定性提取引用的图片槽位（用于兜底与合并）。"""
+    t = str(text or "")
+    if not t:
+        return []
+    hits = []
+    for slot, m in (slot_meta or {}).items():
+        if m.get("kind") != "image":
+            continue
+        name = str(m.get("name") or "").strip()
+        if (slot and slot in t) or (name and len(name) >= 2 and name in t):
+            hits.append(slot)
+    return hits
+
+
+def _filter_available_slots(slots, slot_meta):
+    """只保留素材池里确实有图片数据的槽位（避免提示词列出了图却没有图）。"""
+    out = []
+    for slot in (slots or []):
+        m = (slot_meta or {}).get(slot) or {}
+        item = JZL_ASSET_POOL.get(m.get("asset") or "")
+        if isinstance(item, dict) and item.get("data") is not None:
+            out.append(slot)
+    return out
+
+
+def _parse_plan_slots(text, slot_meta, expect=0, source_texts=None):
+    """解析「分镜-参考图」规划输出 → [(有序槽位列表, 画面概要)]。"""
+    t = str(text or "").strip()
+    if t.startswith("```"):
+        ls = t.splitlines()
+        if ls and ls[0].startswith("```"):
+            ls = ls[1:]
+        if ls and ls[-1].strip().startswith("```"):
+            ls = ls[:-1]
+        t = "\n".join(ls).strip()
+    result = []
+    for raw in t.splitlines():
+        line = _norm_plan_line(raw)
+        if not line or re.match(r'^\[(?:XB-|JZL|llama|错误|API)', line):
+            continue
+        if not _PLAN_PREFIX_RE.match(line):
+            continue
+        rest = _PLAN_PREFIX_RE.sub("", line, count=1)
+        slots, summary = [], ""
+        for part in re.split(r'[|｜]', rest):
+            part = part.strip()
+            if not part:
+                continue
+            msum = re.match(r'^(?:概要|画面|内容|描述|镜头)[：:]\s*(.*)$', part)
+            if msum:
+                summary = msum.group(1).strip()
+                continue
+        slots = _slots_mentioned_in_text(line, slot_meta)
+        result.append((_order_slots_for_bus(slots, slot_meta), summary))
+    # 条数不足：用源文本兜底
+    if source_texts:
+        for i in range(len(result), len(source_texts)):
+            fb = _slots_mentioned_in_text(source_texts[i], slot_meta)
+            result.append((_order_slots_for_bus(fb, slot_meta), ""))
+    if expect:
+        while len(result) < expect:
+            result.append(([], ""))
+        result = result[:expect]
+    return result
+
+
+def _bus_from_slots(slots, slot_meta):
+    imgs = []
+    for slot in _filter_available_slots(slots, slot_meta)[:9]:
+        m = (slot_meta or {}).get(slot) or {}
+        item = JZL_ASSET_POOL.get(m.get("asset") or "")
+        imgs.append(item.get("data"))
+    return _bus_from_images(imgs)
+
+
+def _refs_block(slots, slot_meta):
+    """给 LLM 的参考图说明：特征仅供理解，严禁复述进提示词。"""
+    lines = []
+    for i, slot in enumerate((slots or [])[:9], 1):
+        m = (slot_meta or {}).get(slot) or {}
+        name = str(m.get("name") or "").strip()
+        desc = str(m.get("desc") or "").strip()
+        typ = str(m.get("type") or "").strip()
+        line = f"图{i} = {typ}{name}"
+        if desc:
+            line += f"\n    特征（仅供理解，严禁复述或增删到提示词）：{desc}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _refs_header_line(slots, slot_meta):
+    """最终批量文本的参考图对应表（简洁；不带素材描述）。"""
+    parts = []
+    for i, slot in enumerate((slots or [])[:9], 1):
+        m = (slot_meta or {}).get(slot) or {}
+        name = str(m.get("name") or "").strip()
+        typ = str(m.get("type") or "").strip()
+        parts.append(f"图{i} = {typ}{name}")
+    return ("【参考图】" + "；".join(parts)) if parts else ""
+
+
+def _clean_slot_names(text, slots, slot_meta):
+    """把正文里残留的槽位名/@引用 替换为 图N，避免调度名泄漏给生图模型。"""
+    t = str(text or "")
+    for i, slot in enumerate((slots or [])[:9], 1):
+        t = t.replace("@" + slot, f"图{i}").replace(slot, f"图{i}")
+    t = re.sub(r'@(?=[\u4e00-\u9fffA-Za-z])', '', t)
+    return t
+
+
+def _plan_refs_llm(manager, enhance, slot_meta, seed, story="", drafts=None):
+    """第一阶段：只给槽位清单（不含描述），让 LLM 为每条分镜选参考图。返回 (text, err)。"""
+    manifest = _slot_manifest_text(slot_meta)
+    system = (
+        "你是分镜参考图调度器，只负责为每条分镜选择要调用的参考图，不写生图提示词。\n"
+        "规则：\n"
+        "1. 每条分镜只能选 1 个「场景」且排第一，然后按需选该镜头出现的「角色」与「道具」。\n"
+        "2. 只能从下面清单里选择槽位名，严禁编造不存在的槽位。\n"
+        "3. 输出格式（每段独占一行）：`分镜图_NN：场景槽位 | 角色槽位 | 道具槽位 | 概要：一句话画面内容`"
+        "（没有的角色/道具可省略，多个用 | 分隔）。\n"
+        "4. 只输出分镜行，不要解释、不要 markdown 代码块。\n\n"
+        "## 可用槽位清单（槽位名 ｜ 类型 ｜ 素材名）\n" + manifest
+    )
+    if drafts is not None:
+        user = "\n".join(f"分镜图_{i:02d}：{c}" for i, c in enumerate(drafts, 1))
+        user += ("\n\n以上每条草稿对应一条分镜（不要合并/拆分）；草稿里明确的 @槽位名/素材名必须沿用，"
+                 "其余按剧情补充；概要写该草稿的画面内容。")
+    else:
+        user = ("【故事】\n" + str(story or "") + "\n\n【分镜数量】\n"
+                "请按剧情自行决定分镜数量（建议 4~9 条，每条一个独立静态画面），并为每条选好参考图。")
+    import contextlib as _ctx
+    import io as _io_mod
+    buf = _io_mod.StringIO()
+    try:
+        with _ctx.redirect_stdout(buf):
+            out = _llm_chat(enhance, system, user, seed)
+    except Exception as e:
+        return "", f"[LLM 错误] {e}"
+    if not out or str(out).startswith(("[错误]", "[API 错误]", "[API 配置错误]", "[LLM 错误]")):
+        return "", (out or "[错误] 规划参考图失败")
+    return str(out), None
+
+
+def _run_storyboard_final(manager, enhance, skill_text, skill_name, blocks, seed, story=""):
+    """第二阶段：每条分镜只带「被引用素材的描述」，按 skill 生成最终静态分镜图提示词。"""
+    system = "\n\n".join([
+        str(skill_text or "").strip(),
+        (
+            "## 输出格式（P0，必须严格遵守）\n"
+            "- 每条分镜独占一行：`分镜图_NN：<该镜头的静态分镜图提示词>`（NN 两位数字：01、02、…），编号与下面给出的分镜编号一致。\n"
+            "- 用「图1 / 图2 / 图3 …」指代参考图（图1=场景，其后依次是角色、道具）；严禁出现「角色A/场景A/道具A」等槽位名，"
+            "严禁出现 `@` 引用或 `<Picture N>`。\n"
+            "- **外观不重述**：下文给出的「特征」只用于让你理解角色/道具/场景，严禁把长相、服装、材质、地形、陈设等复述进提示词；"
+            "只有用户原文/草稿里明确写出的外观与场景细节才可保留（并专业化表达，不得增改）。\n"
+            "- **不臆造**：严禁新增原文/草稿没有的动作、物件、特效、光效、路人、环境细节；不得凭空想象用户未提及的新场景、新陈设、新道具。\n"
+            "- **空间与比例**：图1 是场景全貌；角色/道具必须落在场景中真实位置（门前/床边/桌旁等）并写出遮挡关系、透视与接触阴影；人物大小符合场景尺度与景别（远景小、近景大），绝不能人比房屋/门窗/家具还大或明显失调；保持人物参考图样式（不改外貌/服装/体型），只调整位置、姿态、表情与光线融合。\n"
+            "- **一帧确定**：严禁「或/可能/似乎/大概/约/仿佛」式二选一或模糊表述；同一部位只写一个确定状态；不要凑字数写无意义细节（耳朵朝向、发丝方向等）。\n"
+            "- **画风以参考图为准**：不要指定渲染风格/画风/色调/材质品质词（如“3D 渲染/写实 CG/电影剧照质感/暖黄色调”）。\n"
+            "- 提示词按顺序写清：镜头与构图 → 画面关系（各图位置/占比/朝向/前后层次）→ 定格动作与表情 → 光影与融合（受光面/投影/接触阴影/环境反光）→ 氛围与景深；建议 120~300 字。\n"
+            "- 不要重复列出「参考图清单」（节点会自动加）；只输出分镜行，不要解释、不要 markdown 代码块。"
+        ),
+    ])
+    u = []
+    if story:
+        u.append("【故事 / 剧本】\n" + str(story))
+    for i, b in enumerate(blocks, 1):
+        seg = [f"【分镜 {i:02d}】", "参考图（只列本镜头引用的；特征仅供理解，禁止复述进提示词）：\n" + (b.get("refs") or "（无）")]
+        draft = str(b.get("draft") or "").strip()
+        if draft:
+            label = ("画面概要（按此展开，不得改变镜头内容）" if b.get("from_plan")
+                     else "用户草稿（如写明镜头/视角/构图必须沿用，可专业化优化但不可违背）")
+            seg.append(label + "：\n" + draft)
+        u.append("\n".join(seg))
+    user = "\n\n".join(u) + f"\n\n请严格按分镜编号 01~{len(blocks):02d} 输出对应数量的分镜行。"
+    import contextlib as _ctx
+    import io as _io_mod
+    buf = _io_mod.StringIO()
+    try:
+        with _ctx.redirect_stdout(buf):
+            out = _llm_chat(enhance, system, user, seed)
+    except Exception as e:
+        return [], f"[LLM 错误] {e}"
+    if not out or str(out).startswith(("[错误]", "[API 错误]", "[API 配置错误]", "[LLM 错误]")):
+        return [], (out or "[错误] LLM 生成失败")
+    return _parse_storyboard_shots(out), None
+
+
 class XB_ShotGen(io.ComfyNode):
     """XB-🎞️ 分镜图生成。
 
@@ -4614,7 +4858,7 @@ class XB_ShotGen(io.ComfyNode):
         else:
             llm_seed = current_seed
 
-        shots = []   # [(分镜块文本, 源卡片文本)]
+        shots = []   # [(最终提示词文本, 图片总线)]
 
         _mode_skill_text, _mode_skill_name = "", ""
         if not passthrough:
@@ -4623,19 +4867,42 @@ class XB_ShotGen(io.ComfyNode):
                 print("[XB-分镜图生成] ⚠️ 未找到内置/自定义 skill → 退回旧的分段处理器链路")
         _use_static = (not passthrough) and bool(_mode_skill_text)
 
+        def _finish_static(plan_entries, prompts):
+            out = []
+            for k, (slots, _summary) in enumerate(plan_entries):
+                slots = _filter_available_slots(slots, slot_meta)
+                body = prompts[k] if k < len(prompts) else ""
+                body = _clean_slot_names(body, slots, slot_meta)
+                header = _refs_header_line(slots, slot_meta)
+                final = (header + "\n" + body).strip() if header else body.strip()
+                if final:
+                    out.append((final, _bus_from_slots(slots, slot_meta)))
+            return out
+
         if gen_mode == SHOT_GEN_MODE_MANUAL:
-            for idx, card in enumerate(cards):
-                card = (card or "").strip()
-                if not card:
-                    continue
-                if passthrough:
-                    shots.append((card, card))
-                    continue
-                if _use_static:
-                    outs, err = _run_storyboard_llm(
-                        manager, enhance, _mode_skill_text, _mode_skill_name, card,
-                        ref_image_intro, story_style, llm_seed, single=True)
-                else:
+            drafts = [(idx, (c or "").strip()) for idx, c in enumerate(cards) if (c or "").strip()]
+            if passthrough:
+                shots = [(card, _bus_from_images(_shot_images_for(card, card, slot_meta))) for _, card in drafts]
+            elif _use_static:
+                plan_out, err = _plan_refs_llm(manager, enhance, slot_meta, llm_seed, drafts=[c for _, c in drafts])
+                if err:
+                    return io.NodeOutput([], [], block_execution=f"⚠️ 参考图规划失败：{err}")
+                plan_entries = _parse_plan_slots(plan_out, slot_meta, expect=len(drafts),
+                                                 source_texts=[c for _, c in drafts])
+                # 草稿里明确提到的素材（槽位名/素材名）一律并入该镜头参考图（防止 LLM 漏选）
+                plan_entries = [
+                    (_order_slots_for_bus(_filter_available_slots(slots, slot_meta)
+                                          + _slots_mentioned_in_text(c, slot_meta), slot_meta), summ)
+                    for (_, c), (slots, summ) in zip(drafts, plan_entries)
+                ]
+                blocks = [{"draft": c, "refs": _refs_block(slots, slot_meta), "from_plan": False}
+                          for (_, c), (slots, _sum) in zip(drafts, plan_entries)]
+                prompts, err = _run_storyboard_final(manager, enhance, _mode_skill_text, _mode_skill_name, blocks, llm_seed)
+                if err:
+                    return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
+                shots = _finish_static(plan_entries, prompts)
+            else:
+                for idx, card in drafts:
                     manager["_jzl_auto_count"] = False
                     out, err = _run_script_processor(
                         card, manager, "1", story_style, story_name, duration, prompt_lang, llm_seed,
@@ -4643,31 +4910,41 @@ class XB_ShotGen(io.ComfyNode):
                         enable_scene=enable_scene, enable_props=enable_props,
                         enable_video=False, enable_audio=False,
                         mode="生成模式 (Generate)", gen_dir=None)
-                    outs = []
-                    if not err:
-                        try:
-                            out = _compile_script_refs(out, slot_meta, tag="分镜生成", story=card)
-                            outs = [(_split_shot_blocks(out) or [out])[0]]
-                        except ValueError as ce:
-                            return io.NodeOutput([], [], block_execution=f"❌ 第{idx + 1}张卡片：{ce}")
-                if err:
-                    return io.NodeOutput([], [], block_execution=f"⚠️ 第{idx + 1}张卡片 LLM 出错：{err}")
-                if outs:
-                    shots.append((outs[0], card))
+                    if err:
+                        return io.NodeOutput([], [], block_execution=f"⚠️ 第{idx + 1}张卡片 LLM 出错：{err}")
+                    try:
+                        out = _compile_script_refs(out, slot_meta, tag="分镜生成", story=card)
+                    except ValueError as ce:
+                        return io.NodeOutput([], [], block_execution=f"❌ 第{idx + 1}张卡片：{ce}")
+                    block = (_split_shot_blocks(out) or [out])[0]
+                    txt = _extract_shot_prompt_text(block)
+                    if txt:
+                        shots.append((txt, _bus_from_images(_shot_images_for(block, block + "\n" + card, slot_meta))))
         else:
             prompt_input = (internal_prompt or "").strip()
             if not prompt_input:
                 return io.NodeOutput([], [], block_execution="❌ 请先在节点内输入提示词")
             if passthrough:
-                shots = [(b, b) for b in _split_shot_blocks(prompt_input)]
+                shots = [(b, _bus_from_images(_shot_images_for(b, b, slot_meta))) for b in _split_shot_blocks(prompt_input)]
             elif _use_static:
-                outs, err = _run_storyboard_llm(
-                    manager, enhance, _mode_skill_text, _mode_skill_name, prompt_input,
-                    ref_image_intro, story_style, llm_seed,
-                    count_hint="请按剧情自行决定分镜数量（至少 1 条，建议 4~9 条；每条对应一个独立静态画面）。")
+                plan_out, err = _plan_refs_llm(manager, enhance, slot_meta, llm_seed, story=prompt_input)
+                if err:
+                    return io.NodeOutput([], [], block_execution=f"⚠️ 参考图规划失败：{err}")
+                plan_entries = _parse_plan_slots(plan_out, slot_meta, expect=0)
+                if not plan_entries:
+                    plan_entries = [([], "")]
+                plan_entries = [
+                    (_filter_available_slots(slots if slots else _order_slots_for_bus(
+                        _slots_mentioned_in_text(summary, slot_meta), slot_meta), slot_meta), summary)
+                    for slots, summary in plan_entries
+                ]
+                blocks = [{"draft": (s or ""), "refs": _refs_block(slots, slot_meta), "from_plan": True}
+                          for slots, s in plan_entries]
+                prompts, err = _run_storyboard_final(manager, enhance, _mode_skill_text, _mode_skill_name,
+                                                     blocks, llm_seed, story=prompt_input)
                 if err:
                     return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
-                shots = [(t, t) for t in outs]
+                shots = _finish_static(plan_entries, prompts)
             else:
                 _nl_err = _check_natural_language_input(prompt_input)
                 if _nl_err:
@@ -4683,36 +4960,29 @@ class XB_ShotGen(io.ComfyNode):
                         enable_video=False, enable_audio=False,
                         mode="生成模式 (Generate)", gen_dir=None)
                     if err:
-                            return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
+                        return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
                     prompt_input = out
                 if enhance.get("enabled", False):
                     out, err = _run_prompt_enhancer(prompt_input, manager, duration, story_style,
                                                     prompt_lang, llm_seed, story_name=story_name)
                     if err:
-                            return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
+                        return io.NodeOutput([], [], block_execution=f"⚠️ LLM/API 出错，已终止：{err}")
                     prompt_input = out
                 try:
                     prompt_input = _compile_script_refs(prompt_input, slot_meta, tag="分镜生成",
                                                         story=prompt_input)
                 except ValueError as ce:
                     return io.NodeOutput([], [], block_execution=f"❌ {ce}")
-                shots = [(b, b) for b in _split_shot_blocks(prompt_input)]
+                shots = [(_extract_shot_prompt_text(b), _bus_from_images(_shot_images_for(b, b, slot_meta)))
+                         for b in _split_shot_blocks(prompt_input)]
 
         _llm_finish(enhance)
 
-        texts, buses = [], []
-        for block, card_text in shots:
-            text = _extract_shot_prompt_text(block)
-            if not text:
-                continue
-            imgs = _shot_images_for(block, block + "\n" + (card_text or ""), slot_meta)
-            texts.append(text)
-            buses.append(_bus_from_images(imgs))
-
+        texts = [t for t, _ in shots if t]
+        buses = [b for t, b in shots if t]
         if not texts:
             return io.NodeOutput([], [], block_execution="⚠️ 没有生成任何分镜提示词")
 
         _src_label = "主界面文本" if passthrough else f"skill={_mode_skill_name or '未知'}"
         print(f"[XB-分镜图生成] 完成：{len(texts)} 段（{gen_mode}｜{_src_label}）")
         return io.NodeOutput(buses, texts, ui={"shot_gen_count": [str(len(texts))]})
-

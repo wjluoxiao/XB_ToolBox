@@ -845,7 +845,7 @@ function collectMentionItems(node) {
     const cache = node?.__jzlAssets || { images: [], videos: [], audios: [] };
     const slotMap = buildSlotMap(cache);
     const items = [];
-    for (const kindKey of ["images", "videos", "audios"]) {
+    for (const kindKey of ["images"]) {   // 本节点仅图片素材；@ 引用不再出现音频/视频
         const kind = kindMap[kindKey];
         let displayIndex = 0;  // 显示连续编号（跳过空槽位，避免跳号：音频1、音频3）
         (cache[kindKey] || []).forEach((item, idx) => {
@@ -1793,10 +1793,13 @@ function openTextZoomEditor(title, getText, onSave, node) {
     // 剧本内容优先用纯文本 + 分段配色打开（可随时点「🎯 显示引用」切回素材名着色）
     if (hasShots) alignMode = "text";
     let bandOn = hasShots;
+    let editing = false;
+    const liveText = () => (editing ? getPromptText(editor) : String(getText() || ""));
     const renderPlain = () => {
-        if (bandOn && jzlRenderScriptBands(editor, getText())) return;
+        const _txt = liveText();
+        if (bandOn && jzlRenderScriptBands(editor, _txt)) return;
         editor.innerHTML = "";
-        editor.appendChild(document.createTextNode(getText() || ""));
+        editor.appendChild(document.createTextNode(_txt));
     };
     const renderInitial = () => {
         if (node && alignMode === "ref") renderPromptFromText(editor, getText(), node);
@@ -1810,7 +1813,7 @@ function openTextZoomEditor(title, getText, onSave, node) {
     aBtn.addEventListener("mousedown", (e) => e.stopPropagation());
     // 未保存改动跟踪：点 ×/点遮罩/ESC 关闭时自动落盘，避免「编辑完关闭就消失」
     let dirty = false;
-    editor.addEventListener("input", () => { dirty = true; });
+    editor.addEventListener("input", () => { dirty = true; editing = true; });
     aBtn.addEventListener("click", () => {
         if (alignMode === "text") {
             // 无损校验：着色只允许「换显示形式」，一个字符都不许改。
@@ -5686,6 +5689,33 @@ const btnH = isShortDrama ? 36 : 30;
             promptWrap.appendChild(promptBox);
             container.appendChild(promptWrap);
             self.__promptBox = promptBox;
+            const mkPromptBtn = (text, title) => {
+                const b = el("button", "height:20px;padding:0 8px;border-radius:4px;border:1px solid var(--jz-border);"
+                    + "background:var(--jz-float);color:var(--jz-text);font-size:11px;cursor:pointer;line-height:1;white-space:nowrap;", text);
+                b.type = "button";
+                if (title) b.title = title;
+                b.addEventListener("mousedown", (e) => e.stopPropagation());
+                return b;
+            };
+            const pAlign = mkPromptBtn("显示切换", "参考元素切换：显示引用（@素材名 → 彩色标签）/ 纯文本（只留素材名）");
+            const pCopy = mkPromptBtn("复制文本", "复制全部文本");
+            const pZoom = mkPromptBtn("放大编辑", "放大编辑（打开大界面）");
+            const pActions = el("div", "display:flex;gap:4px;margin-left:auto;z-index:6;");
+            pActions.append(pAlign, pCopy, pZoom);
+            promptLabel.appendChild(pActions);
+            self.__btnAlign = pAlign;
+            pAlign.addEventListener("mouseenter", () => self.__alignBtnBg?.(true));
+            pAlign.addEventListener("mouseleave", () => self.__alignBtnBg?.(false));
+            pAlign.addEventListener("click", (e) => { e.stopPropagation(); toggleAlignPrompt(self); });
+            pCopy.addEventListener("click", (e) => { e.stopPropagation(); copyTextToClipboard(getPromptText(promptBox), "提示词"); });
+            pZoom.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openTextZoomEditor("📝 提示词（放大编辑）", () => getPromptText(promptBox), (text) => {
+                    if (ipWidget) setWidgetValue(ipWidget, text);
+                    if (self.__jzlAlignMode !== "text") renderPromptFromText(promptBox, text, self);
+                    else { promptBox.innerHTML = ""; promptBox.appendChild(document.createTextNode(text)); }
+                }, self);
+            });
             promptBox.__node = self;
             setupInternalPrompt(self, promptBox, ipWidget);
 
@@ -6366,14 +6396,14 @@ const btnH = isShortDrama ? 36 : 30;
 
             // 节点最小宽度 600：min_width 在新版前端可能不生效（只在拖动时 clamp，初始化/加载不撑宽），
             // 这里主动兜底锁定：创建 / 工作流加载 / 缩放 / 拖拽后都检查，宽度 < 600 一律拉回 600
-            self.min_width = 600;
-            self.minWidth = 600;
+            self.min_width = 400;
+            self.minWidth = 400;
             const lockMinWidth = () => {
                 try {
                     const w = Number.isFinite(self.size?.[0]) ? self.size[0] : 0;
-                    if (w >= 600) return;
+                    if (w >= 400) return;
                     const h = Number.isFinite(self.size?.[1]) ? self.size[1] : 300;
-                    self.setSize?.([600, Math.max(h, 300)]);
+                    self.setSize?.([400, Math.max(h, 300)]);
                 } catch (_) {}
             };
             lockMinWidth();
@@ -6392,7 +6422,7 @@ const btnH = isShortDrama ? 36 : 30;
                 widget.options.getHeight = () => "100%";
                 // 对齐 Director：computeLayoutSize 返回 minWidth（参与节点最小宽度计算，
                 // 属性面板等重排不会把节点/overlay 算窄）
-                widget.computeLayoutSize = () => ({ minHeight: 300, maxHeight: undefined, minWidth: 600 });
+                widget.computeLayoutSize = () => ({ minHeight: 300, maxHeight: undefined, minWidth: 400 });
                 // Director 同款：DOM widget 自身每次被绘制时同步宽度（最精准时机，绘制前宽度已对，杜绝闪压）；
                 // afterResize 在节点尺寸变化后同步
                 widget.options.onDraw = () => {
@@ -6436,9 +6466,9 @@ const btnH = isShortDrama ? 36 : 30;
                 if (!_jzlClampW) {
                     try {
                         const w = Number(self.size?.[0]) || 0;
-                        if (w > 0 && w < 600 - 0.5) {
+                        if (w > 0 && w < 400 - 0.5) {
                             _jzlClampW = true;
-                            try { self.size[0] = 600; } catch (_) {}
+                            try { self.size[0] = 400; } catch (_) {}
                             _jzlClampW = false;
                             self.setDirtyCanvas?.(true, true);
                         }
