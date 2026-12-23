@@ -299,6 +299,17 @@ try:
     # ── 播放声音（复刻 pysssss PlaySound，自带音频资源）──
     from .nodes.audio.nodes_play_sound import XB_PlaySound
 
+    # ── 🎞️ MiniMax 分镜生成（独立节点 + 批量图片解包）──
+    try:
+        from .shot_gen.nodes_shot_gen import XB_ShotGen
+        from .shot_gen.nodes_batch_images import XB_BatchImagesUnpack
+        from .shot_gen import routes as _xb_shot_routes
+        _xb_shot_routes.register_routes()
+        _SHOT_GEN_AVAILABLE = True
+    except Exception as e:
+        print_warning(f"[XB-BOX] 分镜生成节点 未加载：{e}")
+        _SHOT_GEN_AVAILABLE = False
+
     NODE_CLASS_MAPPINGS = { 
         "XB_VRAM_Calculator": XB_VRAM_Calculator,
         "XB_ChunkVisualization": XB_ChunkVisualization,
@@ -527,6 +538,13 @@ try:
             "XB_AceExample": XB_AceExample,
         })
 
+    # ── 🎞️ MiniMax 分镜生成 ──
+    if _SHOT_GEN_AVAILABLE:
+        NODE_CLASS_MAPPINGS.update({
+            "XB_ShotGen": XB_ShotGen,
+            "XB_BatchImagesUnpack": XB_BatchImagesUnpack,
+        })
+
     NODE_DISPLAY_NAME_MAPPINGS = { 
         "XB_VRAM_Calculator": "XB-BOX - VRAM Calculator",
         "XB_ChunkVisualization": "XB-BOX - Chunk Visualization",
@@ -734,6 +752,13 @@ try:
             "XB_AcePlan": "XB-BOX - 🎵 ACE 计划",
             "XB_AceCheck": "XB-BOX - 🎵 ACE 预检",
             "XB_AceExample": "XB-BOX - 🎵 ACE 官方范例",
+        })
+
+    # ── 🎞️ MiniMax 分镜生成 显示名 ──
+    if _SHOT_GEN_AVAILABLE:
+        NODE_DISPLAY_NAME_MAPPINGS.update({
+            "XB_ShotGen": "XB-🎞️ 分镜图生成",
+            "XB_BatchImagesUnpack": "XB-📦 批量图片（解包）",
         })
 
     print_success("\n" + XB_LOGO)
