@@ -4680,13 +4680,14 @@ def _refs_block(slots, slot_meta):
 
 
 def _refs_header_line(slots, slot_meta):
-    """最终批量文本的参考图对应表（简洁；不带素材描述）。"""
+    """最终批量文本的参考图对应表（带素材描述，供下游生图模型对齐图号）。"""
     parts = []
     for i, slot in enumerate((slots or [])[:9], 1):
         m = (slot_meta or {}).get(slot) or {}
         name = str(m.get("name") or "").strip()
         typ = str(m.get("type") or "").strip()
-        parts.append(f"图{i} = {typ}{name}")
+        desc = str(m.get("desc") or "").strip()
+        parts.append(f"图{i} = {typ}{name}" + (f"（{desc}）" if desc else ""))
     return ("【参考图】" + "；".join(parts)) if parts else ""
 
 
