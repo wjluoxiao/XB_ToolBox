@@ -811,6 +811,62 @@
       }
     }
   },
+  "XB_ImagePromptPresetRef": {
+    "display_name": "XB-BOX - 🖼️ Text-to-Image Prompt Preset (Image)",
+    "description": "Image Prompt Preset (Image): the pre-rename original node with latent support — latent kind + output language + aspect ratio / width / height / batch size + 8-category element panel + preset text/files, plus two pickers: Pose Reference and Outfit Reference. Bind a catalogued gallery or any plain image folder. Outputs: prompt / empty latent / pose image / outfit image.",
+    "inputs": {
+      "latent_kind": {
+        "name": "Latent Kind"
+      },
+      "output_lang": {
+        "name": "Output Language"
+      },
+      "preset_mode": {
+        "name": "Preset Mode"
+      },
+      "three_view_text": {
+        "name": "Preset Text"
+      },
+      "aspect_ratio": {
+        "name": "Aspect Ratio"
+      },
+      "width": {
+        "name": "Width"
+      },
+      "height": {
+        "name": "Height"
+      },
+      "batch_size": {
+        "name": "Batch Size"
+      },
+      "internal_prompt": {
+        "name": "Internal Prompt"
+      },
+      "manager_settings": {
+        "name": "Node Config"
+      },
+      "pose_ref": {
+        "name": "Pose Reference"
+      },
+      "outfit_ref": {
+        "name": "Outfit Reference"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "Prompt"
+      },
+      "1": {
+        "name": "Empty Latent"
+      },
+      "2": {
+        "name": "Pose Image"
+      },
+      "3": {
+        "name": "Outfit Image"
+      }
+    }
+  },
   "XB_YuE2StylePrompt": {
     "display_name": "XB-BOX - 🎵 YuE2 Style Prompt",
     "description": "Build the YuE2 style string from the official six parts (language / genre / vocal / tempo / instruments / musical characteristics), plus max_duration and seed. Structure, key and meter belong to the lyrics tags and the ABC score.",
