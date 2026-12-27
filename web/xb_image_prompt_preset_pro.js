@@ -4392,7 +4392,7 @@ function xbrRenderPreset(body, node, draft, ctx) {
       smallBtn("📂 打开 skill 文件夹", btnCss, "在资源管理器里打开 xb_skill/skills",
         async () => {
           try {
-            const r = await fetch("/xb_toolbox/skill_folder");
+            const r = await fetch("/api/xb_toolbox/skill_folder");
             const j = await r.json().catch(() => ({}));
             if (!r.ok || j.ok === false) notify("打开失败：" + (j.info || r.status), "error");
             else notify("已打开：" + (j.path || "skills"), "success");

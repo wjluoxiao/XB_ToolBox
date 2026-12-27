@@ -921,7 +921,7 @@ function openMentionMenu(editable, start, end, query, node) {
         if (item.kind === "image") {
             const img = document.createElement("img");
             img.style.cssText = "width:100%;height:100%;object-fit:cover;";
-            img.src = item.path ? `${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}` : JZL_ICON_URL;
+            img.src = item.path ? api.apiURL(`${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}`) : JZL_ICON_URL;
             img.onerror = () => { img.src = JZL_ICON_URL; };
             thumb.appendChild(img);
         } else {
@@ -994,7 +994,7 @@ function makeAssetToken(token, item) {
     if (item.kind === "image") {
         const img = document.createElement("img");
         img.className = "jzl-asset-thumb";
-        img.src = item.path ? `${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}` : JZL_ICON_URL;
+        img.src = item.path ? api.apiURL(`${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}`) : JZL_ICON_URL;
         img.onerror = () => { img.src = JZL_ICON_URL; };
         span.appendChild(img);
     }
@@ -1177,7 +1177,7 @@ function renderAssetWindow(windowBox, textarea, node, onInsert, insertFn) {
         if (item.kind === "image") {
             const img = document.createElement("img");
             img.style.cssText = "width:100%;height:100%;object-fit:cover;";
-            img.src = item.path ? `${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}` : "";
+            img.src = item.path ? api.apiURL(`${ASSET_PREVIEW_ENDPOINT}?path=${encodeURIComponent(item.path)}`) : "";
             img.onerror = () => { img.remove(); };
             thumb.appendChild(img);
         } else {

@@ -41,7 +41,7 @@ function viewUrl(entry) {
         subfolder: entry.subfolder || "",
         type: entry.type || "output",
     });
-    return `/view?${q}`;
+    return `/api/view?${q}`;
 }
 
 async function stillExists(entry) {
@@ -112,7 +112,7 @@ async function findInHistory(node) {
         // 否则 A 工作流刚生成的视频会被 B 工作流里「同号同类型」的节点当成自己的输出显示。
         const wantWf = currentWorkflowId();
         if (!wantWf) return null;
-        const res = await fetch("/history?max_items=64");
+        const res = await fetch("/api/history?max_items=64");
         const data = await res.json();
         const startTime = (h) => {
             for (const [name, payload] of h?.status?.messages || []) {

@@ -2720,7 +2720,7 @@ function xbrLoadClipMeta() {
   if (XBR_CLIP_META.loading) return XBR_CLIP_META.loading;
   XBR_CLIP_META.loading = (async () => {
     try {
-      const res = await fetch("/object_info/CLIPLoader");
+      const res = await fetch("/api/object_info/CLIPLoader");
       const req = (await res.json())?.CLIPLoader?.input?.required || {};
       const pick = (k, fb) => (Array.isArray(req[k]?.[0]) ? req[k][0].slice() : fb);
       XBR_CLIP_META.names = pick("clip_name", []);
@@ -3813,7 +3813,7 @@ function xbrRenderPreset(body, node, draft, ctx) {
     "在资源管理器里打开 support_llama/skills，方便新增 / 编辑技能文件",
     async () => {
       try {
-        const r = await fetch("/xb_toolbox/skill_folder");
+        const r = await fetch("/api/xb_toolbox/skill_folder");
         const j = await r.json().catch(() => ({}));
         if (!r.ok || j.ok === false) notify("打开失败：" + (j.info || r.status), "error");
         else notify("已打开：" + (j.path || "skills"), "success");
