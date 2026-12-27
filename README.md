@@ -34,7 +34,7 @@ The primary goal of **XB_ToolBox** is to help AI beginners new to ComfyUI quickl
 | 🎥 Wan node family | 24 | I2V, first/last frame, VACE, Fun, Camera, Phantom, HuMo, SCAIL, Dancer, Sound, InfiniteTalk — all with VAE tiling |
 | 🎵 Audio & speech | 16 | Audio Slicer ×4, CosyVoice3 ×10, Play Sound, Audio Spectrum Pro |
 | 🧠 Local LLM (XB-llama) | 17 | Loaders, instruct, parameters, prompt enhance / reverse, storyboard, MiniMax H3 presets |
-| 🖼️ Image presets | 6 | Text-to-Image Prompt Preset / Pro / (LLM) / (CLIP), Image Edit Preset, Image Prompt Preset (Image) |
+| 🖼️ Image presets | 4 | Image Prompt Preset / Pro, Qwen2.1 preset, ShenBi board |
 | 🖼️ Model-specific encoders | 3 | FLUX multi-image, Qwen image-edit (+ Plus) |
 | 🎨 Super routers | 2 | Bernini prompt router, K2 style router |
 | 🎵 YuE2 music | 5 | Style prompt, lyrics, score workbench, cover prep, transcription intake |
@@ -103,12 +103,11 @@ Local LLM/VLM inference for prompt work: model loader (+ Pro, which folds every 
 
 Both a **local model** and an **online API** backend are supported; API keys live in the ComfyUI `user` directory and are never written into the workflow.
 
-#### 8. 🖼️ Image Prompt Presets (7)
+#### 8. 🖼️ Image Prompt Presets (4)
 
 - **🖼️ Image Prompt Preset** — one node replacing "prompt box + aspect-ratio node + official empty latent", with step-locked width/height and ratio linking.
 - **🖼️ Image Prompt Preset Pro** — the same, plus built-in LLM prompt enhancement / reverse.
 - **🖼️ Qwen2.1 Prompt Preset** — preset + element panel, wired to the official Load CLIP + Generate Text chain.
-- **🖼️ Image Prompt Preset (Image)** — the pre-rename original: full Text-to-Image Prompt Preset Pro (latent kind / aspect ratio / width / height / batch size + empty-latent output) plus Pose / Outfit reference pickers and Pose Image / Outfit Image outputs.
 - **🖌️ ShenBi** — an input-less paint board (create / edit modes) that outputs a strictly on-resolution image.
   > The preview window reads files from **this server's** `input` dir (boards live in `input/xb_shenbi/`).
   > A workflow only stores the file name, so after copying it to another machine (local ↔ cloud) the window

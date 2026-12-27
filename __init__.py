@@ -290,7 +290,7 @@ try:
     # 同时 import xb_gallery → 注册 /xb_toolbox/gallery/* 端点（图库绑定、素材清单、图片读取）
     try:
         from .libs import xb_gallery  # noqa: F401
-        from .nodes.image.nodes_image_preset import XB_ImagePreset, XB_ImagePromptPresetRef
+        from .nodes.image.nodes_image_preset import XB_ImagePreset
         _IMAGE_PRESET_AVAILABLE = True
     except Exception as e:
         print_warning(f"[XB-BOX] 生图预设节点 未加载：{e}")
@@ -446,7 +446,6 @@ try:
     if _IMAGE_PRESET_AVAILABLE:
         NODE_CLASS_MAPPINGS.update({
             "XB_ImagePreset": XB_ImagePreset,
-            "XB_ImagePromptPresetRef": XB_ImagePromptPresetRef,
         })
 
     # ── 🎬 保存视频 ──
@@ -560,7 +559,6 @@ try:
         "XB_ImagePromptPreset": "XB-BOX - 🖼️ 文生图提示词预设 Pro",
         "XB_Text2ImagePromptPreset": "XB-BOX - 🖼️ 文生图提示词预设",
         "XB_ImagePreset": "XB-BOX - 🖼️ 图像编辑预设",
-        "XB_ImagePromptPresetRef": "XB-BOX - 🖼️ 生图提示词预设（图）",
         "XB_PlaySound": "XB-BOX - 🔊 播放声音",
         "XB_MasterParameter": "XB-BOX - Master Parameter",
         "XB_VideoLoader": "XB-BOX - 🎬 视频加载器（修复预览BUG）",

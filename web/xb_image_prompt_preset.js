@@ -30,19 +30,12 @@ import { bindDomWidgetFill, installLatentGuard, installStableNodeHeight, lockNod
 import { openRefPicker } from "./xb_gallery_picker.js";
 
 const NODE_TYPE = "XB_ImagePromptPreset";
-// 「图像编辑预设」= 本节点 + 姿态/穿搭参考图（无 latent 参数与空latent 端口）：
-//   UI 全复用，只在 8 个分类按钮**上面**多一行参考图按钮
+// 「图像编辑预设」= 本节点 + 姿态/穿搭参考图：UI 全复用，只在 8 个分类按钮**上面**多一行参考图按钮
 const GALLERY_NODE_TYPE = "XB_ImagePreset";
-// 「生图提示词预设（图）」= 改名前的**老节点**原样恢复：本节点（含 latent 参数 / 空latent 输出）
-//   + 姿态/穿搭参考图 —— 既有 latent 行，也有上面那行参考图按钮
-const GALLERY_LATENT_NODE_TYPE = "XB_ImagePromptPresetRef";
 // 「🖼️ 文生图提示词预设」= 纯提示词版：没有 latent 相关 widget（latent类型/画幅/宽高/数量）
 const PROMPT_ONLY_NODE_TYPE = "XB_Text2ImagePromptPreset";
-const NODE_TYPES = new Set([NODE_TYPE, GALLERY_NODE_TYPE, GALLERY_LATENT_NODE_TYPE, PROMPT_ONLY_NODE_TYPE]);
-const isGalleryNode = (node) => {
-  const t = node?.type || node?.comfyClass;
-  return t === GALLERY_NODE_TYPE || t === GALLERY_LATENT_NODE_TYPE;
-};
+const NODE_TYPES = new Set([NODE_TYPE, GALLERY_NODE_TYPE, PROMPT_ONLY_NODE_TYPE]);
+const isGalleryNode = (node) => (node?.type || node?.comfyClass) === GALLERY_NODE_TYPE;
 const isPromptOnlyNode = (node) => (node?.type || node?.comfyClass) === PROMPT_ONLY_NODE_TYPE;
 // 参考图按钮 ↔ 内部字段名（值 = JSON {"path": 库内相对路径, "name": 展示名}）
 const REF_FIELDS = { pose: "pose_ref", costume: "outfit_ref" };
