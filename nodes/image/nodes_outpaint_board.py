@@ -1,7 +1,7 @@
 """
 XB-BOX - 🖼️ 外补画板（Outpaint Board）
 ================================================================================
-参考官方「Pad Image for Outpainting」的语义，把**画布尺寸**和**图片摆放**拆成两件事：
+把**画布尺寸**和**图片摆放**拆成两件事：
 
 · 画布 —— 画幅比例 + 长边尺寸 + 对齐倍数 ⇒ 目标画布 W × H（宽高都是对齐倍数的整数倍）
 · 摆放 —— 前端可视化窗口里拖拽 / 滚轮决定的图片矩形，由隐藏部件 layout 回传：
@@ -25,7 +25,7 @@ import math
 import numpy as np
 import torch
 
-# ── 画幅比例（选项顺序与「XB-BOX - 🖼️ 图片参数大全」完全一致）──────────────
+# ── 画幅比例（选项顺序与「图片参数大全」一致）──────────────────────────────
 ASPECT_RATIOS = [
     "自定义",
     "1:1 (Square)",
@@ -48,7 +48,7 @@ RATIO_MAP = {
     "21:9 (Ultrawide)": 21.0 / 9.0,
 }
 
-FILL_RGB = (128.0 / 255.0,) * 3   # 外补区默认填充色 #808080（与官方 Pad Image 一致）
+FILL_RGB = (128.0 / 255.0,) * 3   # 外补区默认填充色 #808080
 SIZE_MIN, SIZE_MAX = 64, 8192      # 画布宽高范围
 MULTIPLE_MIN, MULTIPLE_MAX = 8, 128
 SCALE_FACTOR_MAX = 4               # 图片最大 = 4 × 画布长边
@@ -136,7 +136,7 @@ def parse_color(text, default=FILL_RGB):
 def board_size(aspect_ratio, width, height, multiple):
     """画幅比例 + 宽度 + 高度 → 画布 (W, H)，两边都对齐倍数。
 
-    联动规则与「XB-BOX - 🖼️ 图片参数大全」逐行一致（前端也是同一套）：
+    联动规则（前端也是同一套）：
     先各自吸附到对齐倍数，再按比例修正「较大那一边」对应的另一边：
         w >= h  →  h = snap(w / ratio)
         w <  h  →  w = snap(h * ratio)
@@ -216,7 +216,7 @@ def placement(layout, canvas_w, canvas_h, image_w, image_h, multiple):
 def _seam_band(left, top, right, bottom, box_w, box_h, x, y, feathering):
     """图片矩形内、可见区域上的「羽化带」：((feather - d) / feather)²，边缘 1 → 内侧 0。
 
-    与官方 Pad Image for Outpaint 的 feathering 同款曲线；羽化半径夹到图片短边一半以内；
+    羽化半径夹到图片短边一半以内；
     只在可见区域上计算（大图不会因为一张全尺寸 float 数组把内存吃满）。
     """
     visible_h, visible_w = bottom - top, right - left
@@ -380,7 +380,7 @@ class XB_OutpaintBoard:
                 "feathering": ("INT", {
                     "default": 0, "min": 0, "max": FEATHER_MAX, "step": 4,
                     "tooltip": (
-                        "羽化：图片边缘内侧 N px 的遮罩渐变（官方 Pad Image for Outpaint 同款），"
+                        "羽化：图片边缘内侧 N px 的遮罩渐变，"
                         "让接缝处的生成内容与原图平滑过渡。\n"
                         "0（默认）= 关闭，原图像素 100% 不变；接缝有硬边时试 16~64。"
                     ),
@@ -488,7 +488,7 @@ class XB_OutpaintBoard:
         # 羽化（可选）：图片内侧 N px 的遮罩渐变，0 = 不动
         _apply_feather(out_mask, left, top, right, bottom, box_w, box_h, x, y, feathering)
 
-        # 前端预览：把「原图」和「最终遮罩」各存一张临时图，工作流一跑就能在节点里看到
+        # 前端预览：把「原图」和「最终遮罩」各存一张临时图，运行一次就能在节点里看到
         return {"ui": _preview_payload(source, out_mask), "result": (canvas, out_mask, seam)}
 
 

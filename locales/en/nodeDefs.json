@@ -5,6 +5,12 @@
   "XB_OutpaintMerge": {
     "display_name": "XB-BOX - 🖼️ Outpaint Merge"
   },
+  "XB_MaskAdd": {
+    "display_name": "XB-BOX - 🖼️ Mask Add"
+  },
+  "XB_MaskMerge": {
+    "display_name": "XB-BOX - 🖼️ Mask Merge"
+  },
   "XB_VideoLoader": {
     "display_name": "XB-BOX - 🎬 Video Loader (Fix Preview Bug)"
   },

@@ -33,6 +33,41 @@
       "1": { "name": "遮罩" }
     }
   },
+  "XB_MaskAdd": {
+    "display_name": "XB-BOX - 🖼️ 遮罩添加",
+    "inputs": {
+      "upscale_method": { "name": "缩放算法" },
+      "megapixels": { "name": "像素数量" },
+      "resolution_steps": { "name": "分辨率步数" },
+      "fill_color": { "name": "遮罩颜色" },
+      "paint": { "name": "遮罩数据" },
+      "crop_to_mask": { "name": "裁剪到遮罩" },
+      "removal_tint": { "name": "移除着色" },
+      "image": { "name": "图像" },
+      "mask": { "name": "遮罩" }
+    },
+    "outputs": {
+      "0": { "name": "图像" },
+      "1": { "name": "遮罩" },
+      "2": { "name": "参数" },
+      "3": { "name": "宽" },
+      "4": { "name": "高" },
+      "5": { "name": "遮罩为空" }
+    }
+  },
+  "XB_MaskMerge": {
+    "display_name": "XB-BOX - 🖼️ 遮罩融合",
+    "inputs": {
+      "image": { "name": "图像" },
+      "seam": { "name": "参数" },
+      "color_match": { "name": "颜色还原强度" },
+      "feather": { "name": "接缝羽化" }
+    },
+    "outputs": {
+      "0": { "name": "图像" },
+      "1": { "name": "遮罩" }
+    }
+  },
   "XB_VideoLoader": {
     "display_name": "XB-BOX - 🎬 视频加载器",
     "inputs": {

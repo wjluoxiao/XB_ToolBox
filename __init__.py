@@ -139,6 +139,7 @@ try:
     from .nodes.image.nodes_image_scale import XB_ImageScale, XB_ImageScalePixels
     from .nodes.image.nodes_shenbi import XB_ShenBi
     from .nodes.image.nodes_outpaint_board import XB_OutpaintBoard, XB_OutpaintMerge
+    from .nodes.image.nodes_mask_add import XB_MaskAdd, XB_MaskMerge
     from .nodes.video.nodes_hailuo_video import XB_HailuoH3VideoParams
     from .nodes.core.nodes_list_dispatcher import XB_ListDispatcher
     from .nodes.core.nodes_batch_images import XB_BatchImages
@@ -321,6 +322,8 @@ try:
         "XB_ShenBi": XB_ShenBi,
         "XB_OutpaintBoard": XB_OutpaintBoard,
         "XB_OutpaintMerge": XB_OutpaintMerge,
+        "XB_MaskAdd": XB_MaskAdd,
+        "XB_MaskMerge": XB_MaskMerge,
         "XB_ImagePromptPreset": XB_ImagePromptPreset,
         "XB_Text2ImagePromptPreset": XB_Text2ImagePromptPreset,
         "XB_PlaySound": XB_PlaySound,
@@ -556,6 +559,8 @@ try:
         "XB_ShenBi": "XB-BOX - 🖌️ ShenBi Brush",
         "XB_OutpaintBoard": "XB-BOX - 🖼️ 外补画板",
         "XB_OutpaintMerge": "XB-BOX - 🖼️ 外补融合",
+        "XB_MaskAdd": "XB-BOX - 🖼️ 遮罩添加",
+        "XB_MaskMerge": "XB-BOX - 🖼️ 遮罩融合",
         "XB_ImagePromptPreset": "XB-BOX - 🖼️ 文生图提示词预设 Pro",
         "XB_Text2ImagePromptPreset": "XB-BOX - 🖼️ 文生图提示词预设",
         "XB_ImagePreset": "XB-BOX - 🖼️ 图像编辑预设",
