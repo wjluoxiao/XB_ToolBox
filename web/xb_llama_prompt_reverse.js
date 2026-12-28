@@ -598,11 +598,13 @@ function renderLlmPanel(body, node, draft, ctx) {
     const lists = MODEL_LISTS || { model: [], mmproj: ["None"], chat_handler: ["None"] };
     const llm = s.model;
     const llmModels = lists.model.length ? lists.model : (llm.model ? [llm.model] : []);
-    if (!llm.model && llmModels.length) llm.model = llmModels[0];   // 所见即所得：显示什么就存什么
+    if (llmModels.length && !llmModels.includes(llm.model)) llm.model = llmModels[0];
+    const mmprojs = lists.mmproj.includes("None") ? lists.mmproj : [...lists.mmproj, "None"];
+    if (!mmprojs.includes(llm.mmproj)) llm.mmproj = mmprojs[0];
     localBox.append(field("强制卸载", checkboxControl(s.run.force_offload, "LLM 用完即卸载（释放显存）", (v) => { s.run.force_offload = v; })));
     if (llmModels.length) localBox.append(field("模型", selectControl(llmModels, llm.model, (v) => { llm.model = v; })));
     else localBox.append(field("模型", textControl(llm.model, "未找到本地 LLM 模型（.gguf 放到 models/LLM）", (v) => { llm.model = v; })));
-    localBox.append(field("视觉模块 mmproj", selectControl(lists.mmproj.length ? lists.mmproj : ["None"], llm.mmproj, (v) => { llm.mmproj = v; })));
+    localBox.append(field("视觉模块 mmproj", selectControl(mmprojs, llm.mmproj, (v) => { llm.mmproj = v; })));
     localBox.append(field("Chat Handler", selectControl(lists.chat_handler.length ? lists.chat_handler : ["None"], llm.chat_handler, (v) => { llm.chat_handler = v; })));
     localBox.append(field("上下文长度 n_ctx", numberControl(llm.n_ctx, { min: 1024, max: 327680, step: 128 }, (v) => { llm.n_ctx = Math.round(v); })));
     localBox.append(field("显存上限 vram_limit (GB)", numberControl(llm.vram_limit, { min: -1, max: 1024, step: 1 }, (v) => { llm.vram_limit = Math.round(v); })));
@@ -727,6 +729,7 @@ async function openPanelModal(node, panelId) {
   let apiSaved = null;         // 打开时的基线（用于判断是否需要回写）
   let providers = [DEFAULT_PROVIDER];
   if (panelId === "llm") {
+    await loadModelLists();
     try {
       const r = await fetchApiSettings();
       apiSaved = normApiInfo(r.settings);
@@ -793,7 +796,6 @@ async function openPanelModal(node, panelId) {
   openShell = shell;
 
   renderInto();
-  if (panelId === "llm" && MODEL_LISTS === null) loadModelLists().then(() => ctx.rerender());
 
   if (!READONLY.has(panelId)) {
     let timer = null;
