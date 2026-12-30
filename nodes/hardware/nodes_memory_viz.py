@@ -151,6 +151,9 @@ def _init_lhm():
     
     try:
         pythonnet.load('coreclr')
+        # 取消注册 pythonnet 的退出卸载钩子，避免退出 ComfyUI 时卡死在 full_shutdown
+        import atexit
+        atexit.unregister(pythonnet.unload)
     except Exception as e:
         print(f"[XB 硬件监控] [WARN] .NET CoreCLR 加载失败: {e}")
         print("  请安装 .NET Windows Desktop Runtime 10.0.10:")
